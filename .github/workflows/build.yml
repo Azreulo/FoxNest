@@ -23,8 +23,8 @@ jobs:
           nmake -f Makefile.msvc clean
           nmake -f Makefile.msvc
           if not exist dist mkdir dist
+          if exist Release\FoxNest64.pdb copy /y Release\FoxNest64.pdb dist\
           copy /y Release\FoxNest64.dll dist\
-          copy /y Release\FoxNest64.pdb dist\
 
       - name: Setup MSVC x86
         uses: ilammy/msvc-dev-cmd@v1
@@ -36,8 +36,8 @@ jobs:
         run: |
           nmake -f Makefile.msvc clean
           nmake -f Makefile.msvc
+          if exist Release\FoxNest32.pdb copy /y Release\FoxNest32.pdb dist\
           copy /y Release\FoxNest32.dll dist\
-          copy /y Release\FoxNest32.pdb dist\
 
       - name: Collect artifacts
         shell: cmd
