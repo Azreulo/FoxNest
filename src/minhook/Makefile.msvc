@@ -60,8 +60,8 @@ DEP      = ..\..\.dep
 
 OBJECTS  = $(DEP)\buffer.obj $(DEP)\hde$(BITS).obj $(DEP)\hook.obj $(DEP)\trampoline.obj
 CFLAGS   = $(CFLAGS) /I$(MIN_INC)
-DISTDIR  = ..\..\Release
-OUT      = minhook$(BITS).lib
+DISTDIR  = ..\..\Release$(BITS)
+OUT      = minhook.lib
 EXEC     = \
 	@echo coming to minhook subdir...  &&\
 	@if not exist $(DISTDIR) $(MD) $(DISTDIR) 2>NUL 1>NUL &&\

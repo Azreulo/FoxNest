@@ -48,13 +48,13 @@ else ifeq ($(PGO_USE), 1)
 CFLAGS += -clang:-fprofile-use="$(MOZ_FETCHES_DIR)/$(PROFDATA)"
 endif
 
-OUT      = minhook$(BITS).lib
+OUT      = minhook.lib
 MD       = mkdir -p
 SRC      = src
 DEP      = ../../.dep
 MIN_INC  = include
 OBJECTS  = $(DEP)/buffer.o $(DEP)/hde$(BITS).o $(DEP)/hook.o $(DEP)/trampoline.o
-DISTDIR  = ../../Release
+DISTDIR  = ../../Release$(BITS)
 CFLAGS   += -I$(MIN_INC) -I$(SRC)
 
 EXEC     = \
