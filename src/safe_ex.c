@@ -48,11 +48,7 @@ is_brower_desc(LPCWSTR path)
     GetModuleFileNameW(NULL,temp, MAX_PATH - 1);
     if (path && PathRemoveFileSpecW(temp))
     {
-        WCHAR *processes[] = {L"Iceweasel.exe",
-                              L"firefox.exe",
-                              L"zen.exe",
-                              L"librewolf.exe",
-                              L"skykakapo.exe"
+        WCHAR *processes[] = {L"firefox.exe"
                              };
         const int count = sizeof(processes)/sizeof(processes[0]);
         for(int num = 0; num < count; ++num)

@@ -1,54 +1,66 @@
-## How to build libportable source code?
+# FoxNest
 
-- C compiler  
-Microsoft Visual Studio/Windows .   
- 
-- or
+Portable runtime for **Firefox / Firefox ESR (Windows)**, based on [adonais/libportable](https://github.com/adonais/libportable) (BSD).
 
-- Gcc/Linux  
+## Scope
 
-## Build!
-- vc14 or above  (cmd shell)  
+FoxNest is a trimmed fork with a narrow focus — **only the official Firefox / latest ESR is supported**. Releases follow upstream Firefox ESR updates.
 
-	nmake -f Makefile.msvc clean  
-	nmake -f Makefile.msvc  
-	
-	clang:  
-	nmake -f Makefile.msvc CC=clang-cl clean  
-	nmake -f Makefile.msvc CC=clang-cl  
+Kept features:
 
-- Gcc/Linux Cross compiling:
+| Feature | Description |
+|---|---|
+| Portable | Redirect `AppData` / `LocalAppData` / `ProgramData` into the browser directory (`../Profiles`), config & cache stay with the browser |
+| Bosskey | Global boss hotkey to hide/restore Firefox windows |
+| `[Env]` section | Auto-inject environment variables from `portable.ini` |
 
-	make clean  
-	make PGO_GEN=1 BITS=32  
-	make PGO_USE=1 BITS=32  
+Removed (compared to upstream): SafeEx / process whitelist, ProxyExe (external process), OnTabs, aria2c download takeover, UBO installer, Iceweasel auto-update, Zen / LibreWolf / SkyKaKapo / Iceweasel support.
 
-## Add libportable into Firefox?
-**Binary static injection,example:**
-	
-	setdll32 /d:portable32.dll mozglue.dll       // 32 bits firefox    
-	setdll64 /d:portable64.dll mozglue.dll       // 64 bits firefox    
+## Usage
 
-**Compiled from firefox's source code,patches example:**   
+1. Get `FoxNest.dll` (build via the GitHub Action, artifact `FoxNest-binaries`) and the injection tools `setdll32.exe` / `setdll64.exe` ([SourceForge Tools](https://sourceforge.net/projects/libportable/files/Tools/)).
+2. Put `inject.cmd`, `setdll32/64.exe`, `FoxNest32/64.dll` in one folder.
+3. Run `inject.cmd <Firefox目录>` — it detects the Firefox architecture from the PE header and injects the matching DLL into `mozglue.dll`, then creates `portable.ini` on first run.
+4. Uninstall with `inject.cmd /u` (restores the `mozglue.dll.bak` backup).
+
+> Close Firefox before injecting. Antivirus software may flag import-table modification — use at your own risk.
+
+## Configuration
+
+`FoxNest.dll` reads `portable.ini` next to `mozglue.dll`. A template is auto-created (`portable(example).ini`). Bosskey hotkey now accepts readable names:
+
+```ini
+[General]
+Portable=1
+PortableDataPath=../Profiles
+Bosskey=1
+
+[attach]
+Hotkey=Alt+Q
 ```
-diff --git a/mozglue/misc/GetKnownFolderPath.cpp b/mozglue/misc/GetKnownFolderPath.cpp
---- a/mozglue/misc/GetKnownFolderPath.cpp
-+++ b/mozglue/misc/GetKnownFolderPath.cpp
-@@ -4,6 +4,16 @@
- 
- #include "GetKnownFolderPath.h"
- 
-+#if defined(_MSC_VER) && defined(TT_MEMUTIL)
-+#if defined(_M_IX86)
-+#pragma comment(lib,"portable32.lib")
-+#pragma comment(linker, "/include:_GetCpuFeature_tt")
-+#elif defined(_M_AMD64) || defined(_M_X64)
-+#pragma comment(lib,"portable64.lib")
-+#pragma comment(linker, "/include:GetCpuFeature_tt")
-+#endif
-+#endif /* _MSC_VER && TT_MEMUTIL */
-+
- namespace mozilla {
- 
- UniquePtr<wchar_t, LoadedCoTaskMemFreeDeleter> GetKnownFolderPath(
+
+Modifiers: `Ctrl` `Alt` `Shift` `Win` (at least one). Keys: `A-Z`, `0-9`, `F1-F24`, named keys (`Esc` `Tab` `Space` `Enter` `Home` `End` `PgUp` `PgDn` `Ins` `Del` `Left` `Right` `Up` `Down` `Prtsc` `Pause`), symbol keys (`` ` `` `~` `-` `=` `[` `]` `\` `;` `'` `,` `.` `/`). Decimal virtual key codes (old format) are still accepted. Default: `Ctrl+Shift+~`.
+
+## Build
+
+Local (VS 2015+ command prompt):
+
+```bat
+nmake -f Makefile.msvc clean
+nmake -f Makefile.msvc
 ```
+
+Output: `Release\FoxNest64.dll` (or `FoxNest32.dll` with an x86 prompt).
+
+Or just push to `master` — the GitHub Action builds both architectures on Windows and publishes the `FoxNest-binaries` artifact.
+
+## Sync with upstream
+
+```bash
+git remote add upstream https://github.com/adonais/libportable.git
+git fetch upstream && git merge upstream/master
+```
+
+## License
+
+BSD, see `COPYING.BSD`. All credit for the original runtime goes to [adonais](https://github.com/adonais).

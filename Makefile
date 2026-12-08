@@ -102,8 +102,7 @@ EXEC     = \
     $(shell $(MD) $(DISTDIR) 2>/dev/null) \
     $(shell $(MD) $(DEP) 2>/dev/null) \
 
-OUT      = $(DISTDIR)/portable$(BITS).dll
-TETE     = $(DISTDIR)/tmemutil.dll
+OUT      = $(DISTDIR)/FoxNest$(BITS).dll
 DEPLIBS  = kernel32.lib user32.lib shlwapi.lib shell32.lib ole32.lib oleaut32.lib
 LDFLAGS  += $(OUT1) -OPT:REF,ICF -guard:cf,nolongjmp -mllvm:-mcpu=nocona $(LIBPATH) $(DEPLIBS)
 
@@ -121,7 +120,6 @@ $(OUT1)               : $(SUB_DIR)/Makefile
 	$(call SUBMK)
 $(OUT)                : $(OBJECTS) $(OUT1)
 	$(LD) -out:$@ $(OBJS) $(LDFLAGS)
-	-$(CP) $(OUT) $(TETE) 2>/dev/null
 $(DEP)/portable.o     : $(SRC)/portable.c $(SRC)/portable.h $(SRC)/general.h
 	$(call EXEC)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -172,7 +170,7 @@ endif
 	@if [ ! -d "$(LIBPORTABLE_PATH)/lib" ]; then $(MD) "$(LIBPORTABLE_PATH)/lib"; fi
 	@if [ ! -d "$(LIBPORTABLE_PATH)/include" ]; then $(MD) "$(LIBPORTABLE_PATH)/include"; fi
 	-$(CP) "$(SRC)/portable.h" "$(LIBPORTABLE_PATH)/include"
-	-$(CP) "$(DISTDIR)/portable$(BITS).lib" "$(LIBPORTABLE_PATH)/lib"
+	-$(CP) "$(DISTDIR)/FoxNest$(BITS)_s.lib" "$(LIBPORTABLE_PATH)/lib"
 	-$(CP) "$(OUT)" "$(LIBPORTABLE_PATH)/bin"
 	-$(CP) "$(SRC)/portable(example).ini" "$(LIBPORTABLE_PATH)/bin"
 

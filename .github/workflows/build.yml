@@ -1,0 +1,53 @@
+name: Build FoxNest
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build x64
+        shell: cmd
+        run: |
+          nmake -f Makefile.msvc clean
+          nmake -f Makefile.msvc
+          if not exist dist mkdir dist
+          copy /y Release\FoxNest64.dll dist\
+          copy /y Release\FoxNest64.pdb dist\
+
+      - name: Setup MSVC x86
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Build x86
+        shell: cmd
+        run: |
+          nmake -f Makefile.msvc clean
+          nmake -f Makefile.msvc
+          copy /y Release\FoxNest32.dll dist\
+          copy /y Release\FoxNest32.pdb dist\
+
+      - name: Collect artifacts
+        shell: cmd
+        run: |
+          copy /y "src\portable(example).ini" dist\
+          copy /y inject.cmd dist\
+          dir dist
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoxNest-binaries
+          path: dist/

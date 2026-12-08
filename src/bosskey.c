@@ -1,6 +1,7 @@
 #include "general.h"
 #include "ini_parser.h"
 #include <string.h>
+#include <ctype.h>
 #include <shlwapi.h>
 
 static int g_atom = 0;
@@ -47,58 +48,165 @@ find_chwnd(HWND hwnd, LPARAM lParam)
     return true;
 }
 
-bool
-is_modkey(int n)
+/* * * ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** **
+ * 解析修饰键名称, 返回 MOD_* 标志, 无法识别返回 0
+ */
+static int
+parse_modifier(const char *token)
 {
-    return (n == MOD_ALT ||
-            n == MOD_CONTROL ||
-            n == MOD_SHIFT ||
-            n == MOD_WIN) ;
+    if (_stricmp(token, "CTRL") == 0 || _stricmp(token, "CONTROL") == 0)
+    {
+        return MOD_CONTROL;
+    }
+    if (_stricmp(token, "ALT") == 0)
+    {
+        return MOD_ALT;
+    }
+    if (_stricmp(token, "SHIFT") == 0)
+    {
+        return MOD_SHIFT;
+    }
+    if (_stricmp(token, "WIN") == 0 || _stricmp(token, "WINDOWS") == 0)
+    {
+        return MOD_WIN;
+    }
+    return 0;
+}
+
+/* * * ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** **
+ * 解析主键名称: 支持单字符(A-Z / 0-9 / 符号键)、F1-F24、常用功能键名,
+ * 以及兼容旧配置的十进制虚拟键码
+ */
+static int
+parse_key(const char *token)
+{
+    static const struct { const char *name; int vk; } key_table[] = {
+        {"ESC", VK_ESCAPE},           {"TAB", VK_TAB},
+        {"SPACE", VK_SPACE},          {"ENTER", VK_RETURN},
+        {"RETURN", VK_RETURN},        {"BACKSPACE", VK_BACK},
+        {"BKSP", VK_BACK},            {"HOME", VK_HOME},
+        {"END", VK_END},              {"PGUP", VK_PRIOR},
+        {"PGDN", VK_NEXT},            {"INS", VK_INSERT},
+        {"INSERT", VK_INSERT},        {"DEL", VK_DELETE},
+        {"DELETE", VK_DELETE},        {"PAUSE", VK_PAUSE},
+        {"PRTSC", VK_SNAPSHOT},       {"PRINTSCREEN", VK_SNAPSHOT},
+        {"LEFT", VK_LEFT},            {"RIGHT", VK_RIGHT},
+        {"UP", VK_UP},                {"DOWN", VK_DOWN},
+        {"`", VK_OEM_3},              {"~", VK_OEM_3},
+        {"-", VK_OEM_MINUS},          {"=", VK_OEM_PLUS},
+        {"[", VK_OEM_4},              {"]", VK_OEM_6},
+        {"\\", VK_OEM_5},             {";", VK_OEM_1},
+        {"'", VK_OEM_7},              {",", VK_OEM_COMMA},
+        {".", VK_OEM_PERIOD},         {"/", VK_OEM_2}
+    };
+    char upper[32] = {0};
+    size_t len = strlen(token);
+    bool all_digits = true;
+    int num;
+    if (len == 0 || len >= sizeof(upper))
+    {
+        return 0;
+    }
+    for (size_t i = 0; i < len; ++i)
+    {
+        upper[i] = (char)toupper((unsigned char)token[i]);
+        if (!isdigit((unsigned char)token[i]))
+        {
+            all_digits = false;
+        }
+    }
+    if (all_digits)
+    {   /* 兼容旧写法: 十进制虚拟键码 */
+        num = atoi(token);
+        return (num > 0 && num < 0xFF) ? num : 0;
+    }
+    if (len == 1)
+    {
+        char c = upper[0];
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+        {
+            return c;
+        }
+    }
+    if (upper[0] == 'F' && len >= 2 && len <= 3)
+    {   /* F1 - F24 */
+        num = atoi(upper + 1);
+        if (num >= 1 && num <= 24)
+        {
+            return VK_F1 + num - 1;
+        }
+    }
+    for (size_t i = 0; i < sizeof(key_table)/sizeof(key_table[0]); ++i)
+    {
+        if (strcmp(upper, key_table[i].name) == 0)
+        {
+            return key_table[i].vk;
+        }
+    }
+    return 0;
 }
 
 void
 set_hotkey(LPWNDINFO pinfo)
 {
     char *lpstr = NULL;
-    const char *delim = "+";
-    char  tmp_stor[3][16] = { {0,0} };
-    pinfo->key_mod = 0x06;          /* CONTROL+SHIFT 键 */
-    pinfo->key_vk = 0xc0;           /* ~键  */
-    if (ini_read_string("attach", "Hotkey", &lpstr, ini_portable_path, true))
+    pinfo->key_mod = MOD_CONTROL | MOD_SHIFT;   /* 默认 Ctrl+Shift+~ */
+    pinfo->key_vk  = VK_OEM_3;                  /* ~ 键 */
+    if (ini_read_string("attach", "Hotkey", &lpstr, ini_portable_path, true) && lpstr)
     {
-        int	i = 0;
         char *p = lpstr;
-        int	tmp[3] = {0};
-        int	num;
-        char *strtmp = strstr(lpstr, delim);
-        while(strtmp != NULL && i < 3)
+        int  key_mod = 0;
+        int  key_vk  = 0;
+        bool valid = true;
+        /* 解析可读名称写法, 如 Alt+Q / Ctrl+~ / Ctrl+Shift+F1 */
+        while (p != NULL && *p != '\0')
         {
-            strtmp[0]='\0';
-            strncpy(tmp_stor[i++], p, 15);
-            p = strtmp + strlen(delim);
-            strtmp = strstr(p, delim);
-            if (!strtmp)
+            char *sep = strchr(p, '+');
+            size_t n = sep ? (size_t)(sep - p) : strlen(p);
+            char  token[32] = {0};
+            int   value;
+            while (n > 0 && (p[0] == ' ' || p[0] == '\t'))
             {
-                strncpy(tmp_stor[i], p, 15);
+                ++p;
+                --n;
             }
+            while (n > 0 && (p[n-1] == ' ' || p[n-1] == '\t'))
+            {
+                --n;
+            }
+            if (n == 0 || n >= sizeof(token))
+            {
+                valid = false;
+                break;
+            }
+            strncpy(token, p, n);
+            value = parse_modifier(token);
+            if (value != 0)
+            {
+                key_mod |= value;
+            }
+            else if ((value = parse_key(token)) > 0)
+            {
+                if (key_vk != 0)
+                {   /* 主键只能有一个 */
+                    valid = false;
+                    break;
+                }
+                key_vk = value;
+            }
+            else
+            {
+                valid = false;
+                break;
+            }
+            p = sep ? sep + 1 : NULL;
         }
-        for (num = 0 ; num <= i ; num++)
+        if (valid && key_mod != 0 && key_vk != 0)
         {
-            tmp[num] = atoi(tmp_stor[num]);
+            pinfo->key_mod = key_mod;
+            pinfo->key_vk  = key_vk;
         }
-        if (is_modkey(tmp[0]))
-        {
-            if ((i == 2) && is_modkey(tmp[1]) && !is_modkey(tmp[2]))
-            {
-                pinfo->key_mod = tmp[0]|tmp[1];
-                pinfo->key_vk = tmp[2];
-            }
-            else if (i == 1 && tmp[1] > 0x2f )
-            {
-                pinfo->key_mod = tmp[0];
-                pinfo->key_vk = tmp[1];
-            }
-        }
+        free(lpstr);
     }
 }
 

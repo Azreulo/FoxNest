@@ -375,84 +375,6 @@ init_portable(void)
 #undef DLD
 }
 
-static bool
-diff_days(void)
-{
-    bool res = false;
-    const uint64_t diff = 3600*24;
-    uint64_t cur_time = (uint64_t)time(NULL);
-    uint64_t last_time = ini_read_uint64("update", "last_check", ini_portable_path, true);
-    if (cur_time - last_time > diff)
-    {
-        res = true;
-    }
-    return res;
-}
-
-static unsigned WINAPI
-update_thread(void *lparam)
-{
-    WCHAR *pos = NULL;
-    WCHAR dirs[MAX_PATH+1] = {0};
-    WCHAR temp[MAX_PATH+1] = {0};
-    WCHAR path[MAX_PATH+1] = {0};
-    WCHAR wcmd[MAX_BUFF+1] = {0};
-    WCHAR profd[MAX_PATH+1] = {0};
-    if (_wgetenv(L"LIBPORTABLE_SETUP_DEFINED"))
-    {
-    #ifdef _LOGDEBUG
-        logmsg("Custom configuration file path, update disabled\n");
-    #endif
-        return (0);
-    }
-    if (!get_localdt_path(temp, MAX_PATH))
-    {
-    #ifdef _LOGDEBUG
-        logmsg("get_localdt_path return false!\n");
-    #endif
-        return (0);
-    }
-    if (!GetModuleFileNameW(NULL, path, MAX_PATH))
-    {
-        return (0);
-    }
-    if ((pos = wcsrchr(path, L'\\')) == NULL)
-    {
-        return (0);
-    }
-    if (true)
-    {
-        // 进程所在目录
-        wcsncpy(dirs, path, ++pos-path);
-        wcscpy(profd, temp);
-        // 配置文件目录
-        PathRemoveFileSpecW(profd);
-        PathRemoveFileSpecW(profd);
-        PathRemoveFileSpecW(profd);
-        // 解压包所在目录
-        wp_wcsncat(temp, L"\\Mozilla\\updates", MAX_PATH);
-    }
-    if (ini_read_int("update", "be_ready", ini_portable_path, true) > 0)
-    {
-        _snwprintf(wcmd, MAX_BUFF, L"%s"_UPDATE L"-k %lu -e \"%s\" -s \"%s\" -u \"%s\"", dirs, GetCurrentProcessId(), temp, path, profd);
-        CloseHandle(create_new(wcmd, NULL, NULL, 0, NULL));
-    #ifdef _LOGDEBUG
-        logmsg("update_thread will install!\n");
-    #endif
-    }
-    else if (diff_days())
-    {
-        Sleep(8000);
-        /* Use single threading during updates */
-        _snwprintf(wcmd, MAX_BUFF, L"%s"_UPDATE L"-i auto -t 1 -k %lu -e \"%s\"", dirs, GetCurrentProcessId(), temp);
-        CloseHandle(create_new(wcmd, NULL, NULL, 0, NULL));
-    #ifdef _LOGDEBUG
-        logmsg("update_thread will update!\n");
-    #endif
-    }
-    return (1);
-}
-
 #if !defined(DLL_INJECT)
 static
 #endif
@@ -461,45 +383,10 @@ void window_hooks(void)
     ini_cache plist = iniparser_create_cache(ini_portable_path, false, true);
     if (plist)
     {
-        int up = inicache_read_int("General", "Update", &plist);
-        if (e_browser > MOZ_LIBREWOLF)
-        {   // 支持zen以及官方版本更新开关的禁止与启用.
-            fn_update((void *)(uintptr_t)up);
-        }
-        if (e_browser != MOZ_LIBREWOLF && e_browser != MOZ_ZEN)
-        {
-            char *pfast = NULL;
-            uintptr_t ubo = (uintptr_t)inicache_read_int("General", "EnableUBO", &plist);
-            if (inicache_read_string("update", "faster", &pfast, &plist))
-            {
-                ubo |= 0x2;
-                free(pfast);
-            }
-            CloseHandle((HANDLE) _beginthreadex(NULL, 0, &fn_ubo, (void *)ubo, 0, NULL));
-            if (e_browser == MOZ_ICEWEASEL && up > 0)
-            {   // 调用Iceweasel的自动更新进程.
-                CloseHandle((HANDLE)_beginthreadex(NULL, 0, &update_thread, NULL, 0, NULL));
-            }
-        }
-        if (inicache_read_int("General", "CreateCrashDump", &plist) > 0)
-        {
-            CloseHandle((HANDLE)_beginthreadex(NULL, 0, &init_exeception, NULL, 0, NULL));
-        }
-        if (inicache_read_int("General", "OnTabs", &plist) > 0)
-        {
-            threads_on_tabs();
-        }
-        if (inicache_read_int("General", "DisableScan", &plist) > 0)
-        {
-            init_winreg(NULL);
-        }
+        /* FoxNest 精简后仅保留老板键功能, 官方 Firefox 的更新由自身机制负责 */
         if (inicache_read_int("General", "Bosskey", &plist) > 0)
         {
             CloseHandle((HANDLE)_beginthreadex(NULL, 0, &bosskey_thread, NULL, 0, NULL));
-        }
-        if (inicache_read_int("General", "ProxyExe", &plist) > 0)
-        {
-            CloseHandle((HANDLE)_beginthreadex(NULL, 0, &run_process, NULL, 0, NULL));
         }
         iniparser_destroy_cache(&plist);
     }
