@@ -25,7 +25,7 @@ MAKE	   = nmake
 LIBPORTABLE_STATIC =
 
 !if "$(APP_DEBUG)"=="1"
-CFLAGS   = $(CFLAGS) /O2 /Zi /Fd$(DISTDIR)\FoxNest$(BITS).pdb /D "DEBUG" /D "_LOGDEBUG"
+CFLAGS   = $(CFLAGS) /O2 /Zi /Fd$(DISTDIR)\FoxNest.pdb /D "DEBUG" /D "_LOGDEBUG"
 LDFLAGS  = $(LDFLAGS) /DEBUG
 !elseif "$(CC)"=="cl"
 CFLAGS   = $(CFLAGS) /O2 /GL /Gd /D "NDEBUG"
@@ -89,7 +89,7 @@ CFLAGS   = $(CFLAGS) /I$(MIN_INC)
 
 !if "$(LIBPORTABLE_STATIC)"=="1"
 LD       = llvm-lib.exe
-OUT	     = $(DISTDIR)\FoxNest$(BITS)_s.lib
+OUT	     = $(DISTDIR)\FoxNest_s.lib
 TETE     = $(DISTDIR)\tmemutil_s.lib
 CFLAGS   = $(CFLAGS) /D "LIBPORTABLE_STATIC"
 CRTFLAGS =
@@ -103,13 +103,13 @@ LDFLAGS  =  $(LDFLAGS) /opt:ref /opt:icf /MACHINE:$(PLATFORM) /NODEFAULTLIB
 LDFLAGS  =  $(LDFLAGS) /opt:ref /opt:icf /ignore:4078 /MACHINE:$(PLATFORM) /DEFAULTLIB:MSVCRT
 !endif
 CRTFLAGS = $(OUT1) kernel32.lib shell32.lib shlwapi.lib user32.lib ole32.lib oleaut32.lib $(CRTFLAGS)
-OUT	     = $(DISTDIR)\FoxNest$(BITS).dll
+OUT	     = $(DISTDIR)\FoxNest.dll
 OBJDLL   = $(OBJDLL)  $(DEP)\resource.res
 OBJS     = $(OBJDLL)
 !endif
 
-DISTDIR  = Release
-OUT1     = $(DISTDIR)\minhook$(BITS).lib
+DISTDIR  = Release$(BITS)
+OUT1     = $(DISTDIR)\minhook.lib
 
 all                     : dirs $(OUT1) $(OUT)
 
@@ -186,9 +186,9 @@ install                 : all
 	@if not exist "%LIBPORTABLE_PATH%\lib" mkdir "%LIBPORTABLE_PATH%\lib"
 	@if not exist "%LIBPORTABLE_PATH%\include" mkdir "%LIBPORTABLE_PATH%\include"
 	-$(CP) $(SRC)\portable.h "%LIBPORTABLE_PATH%\include"
-	-$(CP) $(DISTDIR)\FoxNest$(BITS)_s.lib "%LIBPORTABLE_PATH%\lib"
+	-$(CP) $(DISTDIR)\FoxNest_s.lib "%LIBPORTABLE_PATH%\lib"
 	-$(CP) $(OUT) "%LIBPORTABLE_PATH%\bin"
-	-$(CP) $(SRC)\portable(example).ini "%LIBPORTABLE_PATH%\bin"
+	-$(CP) $(SRC)\FoxNest(example).ini "%LIBPORTABLE_PATH%\bin"
 
 $(DEP)\resource.res     : $(SRC)\resource.rc
 	$(RC) $(RCFLAGS)  /fo$@ $(SRC)\resource.rc

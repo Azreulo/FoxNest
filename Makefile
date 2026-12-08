@@ -92,9 +92,9 @@ OBJECTS  = $(DEP)/portable.o $(DEP)/general.o $(DEP)/ice_error.o  $(DEP)/safe_ex
            $(DEP)/cpu_avx.o $(DEP)/cpu_avx512.o $(DEP)/cpu_info.o $(DEP)/win_registry.o \
            $(DEP)/on_tabs.o $(DEP)/lz4.o $(DEP)/cjson.o $(DEP)/json_paser.o $(DEP)/ini_parser.o $(DEP)/ice_quit.o
 
-OUT1     = $(DISTDIR)/minhook$(BITS).lib
+OUT1     = $(DISTDIR)/minhook.lib
 MIN_INC  = $(SRC)/minhook/include
-DISTDIR  = Release
+DISTDIR  = Release$(BITS)
 CFLAGS   += -I$(MIN_INC) -I$(SRC)
 
 EXEC     = \
@@ -102,7 +102,7 @@ EXEC     = \
     $(shell $(MD) $(DISTDIR) 2>/dev/null) \
     $(shell $(MD) $(DEP) 2>/dev/null) \
 
-OUT      = $(DISTDIR)/FoxNest$(BITS).dll
+OUT      = $(DISTDIR)/FoxNest.dll
 DEPLIBS  = kernel32.lib user32.lib shlwapi.lib shell32.lib ole32.lib oleaut32.lib
 LDFLAGS  += $(OUT1) -OPT:REF,ICF -guard:cf,nolongjmp -mllvm:-mcpu=nocona $(LIBPATH) $(DEPLIBS)
 
@@ -170,9 +170,9 @@ endif
 	@if [ ! -d "$(LIBPORTABLE_PATH)/lib" ]; then $(MD) "$(LIBPORTABLE_PATH)/lib"; fi
 	@if [ ! -d "$(LIBPORTABLE_PATH)/include" ]; then $(MD) "$(LIBPORTABLE_PATH)/include"; fi
 	-$(CP) "$(SRC)/portable.h" "$(LIBPORTABLE_PATH)/include"
-	-$(CP) "$(DISTDIR)/FoxNest$(BITS)_s.lib" "$(LIBPORTABLE_PATH)/lib"
+	-$(CP) "$(DISTDIR)/FoxNest_s.lib" "$(LIBPORTABLE_PATH)/lib"
 	-$(CP) "$(OUT)" "$(LIBPORTABLE_PATH)/bin"
-	-$(CP) "$(SRC)/portable(example).ini" "$(LIBPORTABLE_PATH)/bin"
+	-$(CP) "$(SRC)/FoxNest(example).ini" "$(LIBPORTABLE_PATH)/bin"
 
 .PHONY                : clean
 clean                 :

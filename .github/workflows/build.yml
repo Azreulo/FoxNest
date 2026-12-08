@@ -22,9 +22,9 @@ jobs:
         run: |
           nmake -f Makefile.msvc clean
           nmake -f Makefile.msvc
-          if not exist dist mkdir dist
-          if exist Release\FoxNest64.pdb copy /y Release\FoxNest64.pdb dist\
-          copy /y Release\FoxNest64.dll dist\
+          if not exist dist\x64 mkdir dist\x64
+          if exist Release64\FoxNest.pdb copy /y Release64\FoxNest.pdb dist\x64\
+          copy /y Release64\FoxNest.dll dist\x64\
 
       - name: Setup MSVC x86
         uses: ilammy/msvc-dev-cmd@v1
@@ -36,15 +36,16 @@ jobs:
         run: |
           nmake -f Makefile.msvc clean
           nmake -f Makefile.msvc
-          if exist Release\FoxNest32.pdb copy /y Release\FoxNest32.pdb dist\
-          copy /y Release\FoxNest32.dll dist\
+          if not exist dist\x86 mkdir dist\x86
+          if exist Release32\FoxNest.pdb copy /y Release32\FoxNest.pdb dist\x86\
+          copy /y Release32\FoxNest.dll dist\x86\
 
       - name: Collect artifacts
         shell: cmd
         run: |
-          copy /y "src\portable(example).ini" dist\
+          copy /y "src\FoxNest(example).ini" dist\
           copy /y inject.cmd dist\
-          dir dist
+          dir dist /s /b
 
       - name: Upload binaries
         uses: actions/upload-artifact@v4

@@ -12,7 +12,9 @@ rem    inject.cmd /u [目录]   卸载, 恢复 mozglue.dll 备份
 rem
 rem  依赖(与本脚本同目录, 或其下 Tools 子目录):
 rem    setdll32.exe / setdll64.exe   导入表注入工具
-rem    FoxNest32.dll / FoxNest64.dll 或 Release32/Release64/dist 下的同名文件
+rem    FoxNest.dll                   32/64 位同名, 存放于
+rem                                  x86\ 与 x64\ 子目录(或 Release32\ / Release64\),
+rem                                  脚本自动按 Firefox 架构选择
 rem ============================================================
 
 set "BASE=%~dp0"
@@ -59,11 +61,11 @@ for /f "usebackq delims=" %%A in (`powershell -NoProfile -Command "$b=[IO.File]:
 if "%MACHINE%"=="014C" (
     set "BITS=32"
     set "TOOL=setdll32.exe"
-    set "NEEDDLL=FoxNest32.dll"
+    set "ARCHDIR=x86"
 ) else if "%MACHINE%"=="8664" (
     set "BITS=64"
     set "TOOL=setdll64.exe"
-    set "NEEDDLL=FoxNest64.dll"
+    set "ARCHDIR=x64"
 ) else (
     echo [ERROR] unknown PE machine type: "%MACHINE%"
     goto :fail
@@ -83,14 +85,15 @@ if not defined TOOLPATH (
 
 if /i "%ACTION%"=="uninstall" goto :uninstall
 
-rem --- 查找对应架构的 FoxNest DLL ---
+rem --- 查找对应架构的 FoxNest.dll (32/64 同名, 按目录区分) ---
 set "DLLSRC="
-if exist "%BASE%%NEEDDLL%" set "DLLSRC=%BASE%%NEEDDLL%"
-if not defined DLLSRC if exist "%BASE%Release%BITS%\FoxNest%BITS%.dll" set "DLLSRC=%BASE%Release%BITS%\FoxNest%BITS%.dll"
-if not defined DLLSRC if exist "%BASE%dist\FoxNest%BITS%.dll" set "DLLSRC=%BASE%dist\FoxNest%BITS%.dll"
+if exist "%BASE%x%BITS%\FoxNest.dll" set "DLLSRC=%BASE%x%BITS%\FoxNest.dll"
+if not defined DLLSRC if exist "%BASE%Release%BITS%\FoxNest.dll" set "DLLSRC=%BASE%Release%BITS%\FoxNest.dll"
+if not defined DLLSRC if exist "%BASE%FoxNest.dll" set "DLLSRC=%BASE%FoxNest.dll"
 if not defined DLLSRC (
-    echo [ERROR] %NEEDDLL% not found beside this script,
-    echo         or in Release%BITS%\ / dist\ subdirectories.
+    echo [ERROR] FoxNest.dll for %BITS%-bit not found.
+    echo         Expected one of: x%BITS%\FoxNest.dll, Release%BITS%\FoxNest.dll,
+    echo         or FoxNest.dll beside this script.
     goto :fail
 )
 
@@ -106,14 +109,14 @@ if errorlevel 1 (
 )
 popd
 
-rem --- 首次使用时生成 portable.ini ---
-if not exist "%FFDIR%portable.ini" (
-    if exist "%BASE%portable(example).ini" (
-        copy /y "%BASE%portable(example).ini" "%FFDIR%portable.ini" >nul
-        echo [INFO] created portable.ini from template
+rem --- 首次使用时生成 FoxNest.ini ---
+if not exist "%FFDIR%FoxNest.ini" (
+    if exist "%BASE%FoxNest(example).ini" (
+        copy /y "%BASE%FoxNest(example).ini" "%FFDIR%FoxNest.ini" >nul
+        echo [INFO] created FoxNest.ini from template
     ) else (
-        call :write_default_ini "%FFDIR%portable.ini"
-        echo [INFO] created default portable.ini
+        call :write_default_ini "%FFDIR%FoxNest.ini"
+        echo [INFO] created default FoxNest.ini
     )
 )
 

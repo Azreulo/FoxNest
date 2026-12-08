@@ -132,7 +132,6 @@ bool
 ini_path_init(void)
 {
     bool ret = false;
-    bool tete = false;
     WCHAR *p = NULL;
     WCHAR ini_path[MAX_PATH + 1] = {0};
     if (*ini_portable_path != '\0' && strlen(ini_portable_path) > 10)
@@ -143,11 +142,7 @@ ini_path_init(void)
     {
         return false;
     }
-    if ((p = wcsrchr(ini_path, L'\\')) && wcscmp(&p[1], L"tmemutil.dll") == 0)
-    {
-        tete = true;
-    }
-    if (!(ret = p && ((p[0] = 0) || 0x1) && wp_wcsncat(ini_path, tete ? L"\\tmemutil.ini" : L"\\portable.ini", MAX_PATH) == 0))
+    if (!(ret = (p = wcsrchr(ini_path, L'\\')) && ((p[0] = 0) || 0x1) && wp_wcsncat(ini_path, L"\\FoxNest.ini", MAX_PATH) == 0))
     {
         return false;
     }
@@ -155,12 +150,8 @@ ini_path_init(void)
     {
         WCHAR ini_example[MAX_PATH + 1] = {0};
         wcscpy(ini_example, ini_path);
-        if (tete && (ret = PathRemoveFileSpecW(ini_example) && PathAppendW(ini_example, L"portable.ini") && PathFileExistsW(ini_example)))
-        {   // 保持兼容性
-            ret = MoveFileExW(ini_example, ini_path, MOVEFILE_WRITE_THROUGH);
-        }
-        else if ((ret = PathRemoveFileSpecW(ini_example) && PathAppendW(ini_example, L"portable(example).ini") && PathFileExistsW(ini_example)))
-        {
+        if ((ret = PathRemoveFileSpecW(ini_example) && PathAppendW(ini_example, L"FoxNest(example).ini") && PathFileExistsW(ini_example)))
+        {   // 首次使用, 从模板复制
             ret = CopyFileW(ini_example, ini_path, true);
         }
     }
