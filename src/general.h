@@ -66,7 +66,7 @@ extern bool WINAPI check_arg(LPCWSTR warg, LPCWSTR sub1, LPCWSTR sub2);
 extern bool WINAPI get_appdt_path(WCHAR *ini, int len);
 extern bool WINAPI get_localdt_path(WCHAR *ini, int len);
 extern bool WINAPI is_browser(void);
-extern bool WINAPI ini_path_init(void);
+extern bool ini_path_init(void);
 extern errno_t wp_strncat(char *dst, const char *src, size_t number);
 extern errno_t wp_wcsncat(wchar_t *dst, const wchar_t *src, size_t number);
 extern bool is_mozclass(HWND hwnd, const WCHAR *exclass);
