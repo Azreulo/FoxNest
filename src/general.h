@@ -15,6 +15,7 @@
 #define BUFSIZE     (MAX_PATH * 2)
 #define MAX_BUFF    1024
 #define NAMES_LEN   64
+#define SIZE_OF_NT_SIGNATURE sizeof(DWORD)
 
 #define fzero(b, len) (__stosb((LPBYTE)(b), '\0', (len)))
 
