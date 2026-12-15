@@ -130,20 +130,7 @@ setenv_tt(void)
                 }
                 if (*xre_profile_path && _wgetenv(L"MOZ_APP_DATA") == NULL)
                 {
-                #if defined(DLL_INJECT)
-                    if (e_browser == MOZ_LIBREWOLF)
-                    {
-                        _snwprintf(env_appdt, MAX_BUFF, L"MOZ_APP_DATA=%s\\AppData\\librewolf", xre_profile_path);
-                    }
-                    else if (e_browser == MOZ_ZEN)
-                    {
-                        _snwprintf(env_appdt, MAX_BUFF, L"MOZ_APP_DATA=%s\\AppData\\zen", xre_profile_path);
-                    }
-                    else
-                #endif
-                    {
-                        _snwprintf(env_appdt, MAX_BUFF, L"MOZ_APP_DATA=%s\\AppData\\Mozilla\\Firefox", xre_profile_path);
-                    }
+                    _snwprintf(env_appdt, MAX_BUFF, L"MOZ_APP_DATA=%s\\AppData\\Mozilla\\Firefox", xre_profile_path);
                     crt_setenv(env_appdt);
                 #ifdef _LOGDEBUG
                     logmsg("we setup MOZ_APP_DATA\n");
@@ -160,18 +147,7 @@ setenv_tt(void)
                 if (true)
                 {
                     crt_setenv(L"MOZ_LEGACY_PROFILES=0");
-                    if (e_browser == MOZ_LIBREWOLF)
-                    {
-                        crt_setenv(L"SNAP_NAME=librewolf");
-                    }
-                    else if (e_browser == MOZ_ZEN)
-                    {
-                        crt_setenv(L"SNAP_NAME=zen");
-                    }
-                    else
-                    {
-                        crt_setenv(L"SNAP_NAME=firefox");
-                    }
+                    crt_setenv(L"SNAP_NAME=firefox");
                 #ifdef _LOGDEBUG
                     logmsg("disable multipath configuration\n");
                 #endif

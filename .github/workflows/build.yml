@@ -3,10 +3,37 @@ name: Build FoxNest
 on:
   push:
     branches: [master]
+  schedule:
+    # Weekly trigger; the gate job below only lets every other Monday build,
+    # which gives a stable 14-day cadence without relying on day-of-month math.
+    - cron: '0 2 * * 1'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Check two-week schedule
+        id: check
+        shell: bash
+        run: |
+          run=true
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            week=$(( $(date -u +%s) / 604800 ))
+            if [ $((week % 2)) -ne 0 ]; then
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -40,11 +67,17 @@ jobs:
           if exist Release32\FoxNest.pdb copy /y Release32\FoxNest.pdb dist\x86\
           copy /y Release32\FoxNest.dll dist\x86\
 
-      - name: Collect artifacts
+      - name: Prepare package
         shell: cmd
         run: |
+          if not exist dist\Tools mkdir dist\Tools
           copy /y "src\FoxNest(example).ini" dist\
           copy /y inject.cmd dist\
+          copy /y README.md dist\
+          copy /y COPYING.BSD dist\
+          copy /y tools\setdll\setdll32.exe dist\Tools\
+          copy /y tools\setdll\setdll64.exe dist\Tools\
+          copy /y tools\setdll\LICENSE.md dist\Tools\setdll-LICENSE.md
           dir dist /s /b
 
       - name: Upload binaries
@@ -52,3 +85,4 @@ jobs:
         with:
           name: FoxNest-binaries
           path: dist/
+          retention-days: 60

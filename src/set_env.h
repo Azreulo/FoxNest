@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-extern void __stdcall setenv_tt(void);
+extern void WINAPI setenv_tt(void);
 
 #ifdef __cplusplus
 }

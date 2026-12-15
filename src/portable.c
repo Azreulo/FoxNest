@@ -1,50 +1,24 @@
-#ifndef LIBPORTABLE_STATIC
-#define TETE_BUILD
-#endif
-
-#include "portable.h"
 #include "general.h"
-#include "safe_ex.h"
-#include "ice_error.h"
 #include "bosskey.h"
-#include "new_process.h"
-#include "cpu_info.h"
 #include "set_env.h"
-#include "win_registry.h"
-#include "on_tabs.h"
 #include "ini_parser.h"
-#include "json_paser.h"
-#include "ice_quit.h"
 #include "MinHook.h"
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <knownfolders.h>
-#include <versionhelpers.h>
 #include <process.h>
 #include <stdio.h>
-#include <time.h>
 #include <wchar.h>
-
-#if defined(VC12_CRT) || defined(__MINGW32__)
-#undef _DllMainCRTStartup
-#define _DllMainCRTStartup DllMain
-#endif
 
 #ifndef SHSTDAPI
 #define SHSTDAPI STDAPI
 #endif
 
-#define NONTEMPORAL_16K 0x4000u
-#define HAS_GPU  0x1
-#define HAS_BGT  0x2
+#define HAS_BGT 0x2
 
-#ifdef _LOGDEBUG
-extern __declspec(dllimport) char **environ;
-#endif
+typedef LPITEMIDLIST PIDLIST_ABSOLUTE;
 
-typedef  LPITEMIDLIST PIDLIST_ABSOLUTE;
-
-SHSTDAPI SHILCreateFromPath (PCWSTR pszPath, PIDLIST_ABSOLUTE *ppidl, DWORD *rgfInOut);
+SHSTDAPI SHILCreateFromPath(PCWSTR pszPath, PIDLIST_ABSOLUTE *ppidl, DWORD *rgfInOut);
 
 typedef HRESULT (WINAPI *SHGetFolderPathWPtr)(HWND hwndOwner,
         int    nFolder,
@@ -69,77 +43,36 @@ typedef HRESULT (WINAPI *SHGetKnownFolderPathPtr)(REFKNOWNFOLDERID rfid,
 
 HMODULE dll_module = NULL;
 
-static  SHGetSpecialFolderLocationPtr sSHGetSpecialFolderLocationStub = NULL;
-static  SHGetSpecialFolderPathWPtr    sSHGetSpecialFolderPathWStub = NULL;
-static  SHGetKnownFolderIDListPtr     sSHGetKnownFolderIDListStub = NULL;
-static  SHGetKnownFolderPathPtr       sSHGetKnownFolderPathStub = NULL;
-static  SHGetFolderPathWPtr           sSHGetFolderPathWStub = NULL;
-static  uintptr_t                     m_target[EXCLUDE_NUM] = {0};
-#if defined(DLL_INJECT)
-static  HANDLE                        pthead_observer = NULL;
-static  bool                          stop_requested  = false;
-#endif
+static SHGetSpecialFolderLocationPtr sSHGetSpecialFolderLocationStub = NULL;
+static SHGetSpecialFolderPathWPtr    sSHGetSpecialFolderPathWStub = NULL;
+static SHGetKnownFolderIDListPtr     sSHGetKnownFolderIDListStub = NULL;
+static SHGetKnownFolderPathPtr       sSHGetKnownFolderPathStub = NULL;
+static SHGetFolderPathWPtr           sSHGetFolderPathWStub = NULL;
+static uintptr_t                     m_target[8] = {0};
 
 typedef void (*pointer_to_handler)();
 typedef struct _dyn_link_desc
 {
-    const char* name;
-    void* hook;
-    pointer_to_handler* original;
-}dyn_link_desc;
+    const char *name;
+    void *hook;
+    pointer_to_handler *original;
+} dyn_link_desc;
 
-uint32_t
-GetNonTemporalDataSizeMin_tt(void)
-{
-    return NONTEMPORAL_16K;
-}
-
-/* AVX memset with non-temporal instructions */
-void * __cdecl
-memset_nontemporal_tt(void *dest, int c, size_t count)
-{
-    return (count < (size_t)NONTEMPORAL_16K ? memset(dest, c, count) : optimize_memset(dest, c, count));
-}
-
-uint32_t
-GetCpuFeature_tt(void)
-{
-    return cpu_features();
-}
-
-intptr_t
-GetAppDirHash_tt(void)
+/*
+ * setdll adds an import of ordinal #1 from FoxNest.dll. Keep exactly one
+ * export so the injected import always resolves.
+ */
+__declspec(dllexport) int FoxNestEntry(void)
 {
     return 0;
 }
 
-bool
+static bool
 creator_hook(void *target, void *func, void **original)
 {
     if (NULL != target && MH_CreateHook(target, func, original) == MH_OK)
     {
         return (MH_EnableHook(target) == MH_OK);
-    }
-    return false;
-}
-
-bool
-disable_hook(void **target)
-{
-    if (NULL != target)
-    {
-        return MH_DisableHook(*target) == MH_OK;
-    }
-    return false;
-}
-
-bool
-remove_hook(void **target)
-{
-    if (NULL != target && MH_RemoveHook(*target) == MH_OK)
-    {
-        *target = NULL;
-        return true;
     }
     return false;
 }
@@ -154,36 +87,34 @@ HookSHGetSpecialFolderLocation(HWND hwndOwner, int nFolder, LPITEMIDLIST *ppidl)
         HRESULT result = E_FAIL;
         switch (folder)
         {
-            case CSIDL_APPDATA:
+        case CSIDL_APPDATA:
+        {
+            WCHAR appdata_path[MAX_PATH + 1] = {0};
+            if (!get_appdt_path(appdata_path, MAX_PATH))
             {
-                WCHAR appdata_path[MAX_PATH+1] = {0};
-                if (!get_appdt_path(appdata_path, MAX_PATH))
-                {
-                    return result;
-                }
-                if (appdata_path[0] != L'\0')
-                {
-                    result = SHILCreateFromPath(appdata_path, &pidlnew, NULL);
-                }
-                break;
+                return result;
             }
-            case CSIDL_LOCAL_APPDATA:
+            if (appdata_path[0] != L'\0')
             {
-                WCHAR localdt_path[MAX_PATH+1] = {0};
-                if (!get_localdt_path(localdt_path, MAX_PATH))
-                {
-                    break;
-                }
-                if (localdt_path[0] != L'\0' && wcreate_dir(localdt_path))
-                {
-                    result = SHILCreateFromPath(localdt_path, &pidlnew, NULL);
-                }
-                break;
+                result = SHILCreateFromPath(appdata_path, &pidlnew, NULL);
             }
-            default:
+            break;
+        }
+        case CSIDL_LOCAL_APPDATA:
+        {
+            WCHAR localdt_path[MAX_PATH + 1] = {0};
+            if (!get_localdt_path(localdt_path, MAX_PATH))
             {
                 break;
             }
+            if (localdt_path[0] != L'\0' && wcreate_dir(localdt_path))
+            {
+                result = SHILCreateFromPath(localdt_path, &pidlnew, NULL);
+            }
+            break;
+        }
+        default:
+            break;
         }
         if (result == S_OK)
         {
@@ -195,62 +126,50 @@ HookSHGetSpecialFolderLocation(HWND hwndOwner, int nFolder, LPITEMIDLIST *ppidl)
 }
 
 HRESULT WINAPI
-HookSHGetFolderPathW(HWND hwndOwner,int nFolder,HANDLE hToken,
-                     DWORD dwFlags,LPWSTR pszPath)
+HookSHGetFolderPathW(HWND hwndOwner, int nFolder, HANDLE hToken,
+                     DWORD dwFlags, LPWSTR pszPath)
 {
-    uintptr_t dwCaller;
-    bool      dwFf = false;
-    int       folder = nFolder & 0xff;
-    HRESULT   ret = E_FAIL;
-#ifndef LIBPORTABLE_STATIC
-    WCHAR	  dllname[VALUE_LEN+1];
+    WCHAR dllname[VALUE_LEN + 1] = {0};
+    uintptr_t dwCaller = (uintptr_t)_ReturnAddress();
+    int folder = nFolder & 0xff;
+    HRESULT ret = E_FAIL;
+
     GetModuleFileNameW(dll_module, dllname, VALUE_LEN);
-#endif
-    dwCaller = (uintptr_t)_ReturnAddress();
-    dwFf = is_specialdll(dwCaller, L"*\\xul.dll")  ||
-        #ifndef LIBPORTABLE_STATIC
-           is_specialdll(dwCaller, dllname)        ||
-        #endif
-           is_flash_plugins(dwCaller);
-    if ( !dwFf )
+    if (!(is_specialdll(dwCaller, L"*\\xul.dll") || is_specialdll(dwCaller, dllname)))
     {
         return sSHGetFolderPathWStub(hwndOwner, nFolder, hToken, dwFlags, pszPath);
     }
     switch (folder)
     {
-        case CSIDL_APPDATA:
+    case CSIDL_APPDATA:
+    {
+        WCHAR appdata_path[MAX_PATH + 1] = {0};
+        if (get_appdt_path(appdata_path, MAX_PATH) && appdata_path[0] != L'\0')
         {
-            WCHAR appdata_path[MAX_PATH+1] = {0};
-            if (!get_appdt_path(appdata_path, MAX_PATH))
+            int num = _snwprintf(pszPath, MAX_PATH, L"%s", appdata_path);
+            if (num > 0 && num < MAX_PATH)
             {
-                break;
+                ret = S_OK;
             }
-            if ( appdata_path[0] != L'\0' )
-            {
-                int	 num = _snwprintf(pszPath,MAX_PATH, L"%s",appdata_path);
-                if (num > 0 && num < MAX_PATH ) ret = S_OK;
-            }
-            break;
         }
-        case CSIDL_LOCAL_APPDATA:
+        break;
+    }
+    case CSIDL_LOCAL_APPDATA:
+    {
+        WCHAR localdt_path[MAX_PATH + 1] = {0};
+        if (get_localdt_path(localdt_path, MAX_PATH) &&
+            localdt_path[0] != L'\0' && wcreate_dir(localdt_path))
         {
-            WCHAR localdt_path[MAX_PATH+1] = {0};
-            if (!get_localdt_path(localdt_path, MAX_PATH))
+            int num = _snwprintf(pszPath, MAX_PATH, L"%s", localdt_path);
+            if (num > 0 && num < MAX_PATH)
             {
-                break;
+                ret = S_OK;
             }
-            if (localdt_path[0] != L'\0' && wcreate_dir(localdt_path))
-            {
-                int	 num = _snwprintf(pszPath, MAX_PATH, L"%s",localdt_path);
-                if (num > 0 && num < MAX_PATH)
-                    ret = S_OK;
-            }
-            break;
         }
-        default:
-        {
-            break;
-        }
+        break;
+    }
+    default:
+        break;
     }
     if (S_OK != ret)
     {
@@ -260,54 +179,46 @@ HookSHGetFolderPathW(HWND hwndOwner,int nFolder,HANDLE hToken,
 }
 
 bool WINAPI
-HookSHGetSpecialFolderPathW(HWND hwndOwner,LPWSTR lpszPath,int csidl,bool fCreate)
+HookSHGetSpecialFolderPathW(HWND hwndOwner, LPWSTR lpszPath, int csidl, bool fCreate)
 {
-    bool       internal;
-    uintptr_t  dwCaller = (uintptr_t)_ReturnAddress();
-    internal = is_specialdll(dwCaller, L"*\\xul.dll") || is_flash_plugins(dwCaller);
-    if ( !internal )
+    uintptr_t dwCaller = (uintptr_t)_ReturnAddress();
+    if (!is_specialdll(dwCaller, L"*\\xul.dll"))
     {
-        return sSHGetSpecialFolderPathWStub(hwndOwner,lpszPath,csidl,fCreate);
+        return sSHGetSpecialFolderPathWStub(hwndOwner, lpszPath, csidl, fCreate);
     }
     return (HookSHGetFolderPathW(
             hwndOwner,
             csidl + (fCreate ? CSIDL_FLAG_CREATE : 0),
             NULL,
             0,
-            lpszPath)) == S_OK ? true : false;
+            lpszPath)) == S_OK;
 }
 
 HRESULT WINAPI
-HookSHGetKnownFolderIDList(REFKNOWNFOLDERID rfid,DWORD dwFlags,HANDLE hToken,PIDLIST_ABSOLUTE *ppidl)
+HookSHGetKnownFolderIDList(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken, PIDLIST_ABSOLUTE *ppidl)
 {
     if (IsEqualGUID(rfid, &FOLDERID_RoamingAppData))
     {
         return HookSHGetSpecialFolderLocation(NULL, CSIDL_APPDATA, ppidl);
     }
-    else if (IsEqualGUID(rfid, &FOLDERID_LocalAppData))
+    if (IsEqualGUID(rfid, &FOLDERID_LocalAppData))
     {
         return HookSHGetSpecialFolderLocation(NULL, CSIDL_LOCAL_APPDATA, ppidl);
     }
-    return sSHGetKnownFolderIDListStub(rfid,dwFlags,hToken,ppidl);
+    return sSHGetKnownFolderIDListStub(rfid, dwFlags, hToken, ppidl);
 }
 
 HRESULT WINAPI
-HookSHGetKnownFolderPath(REFKNOWNFOLDERID rfid,DWORD dwFlags,HANDLE hToken,PWSTR *ppszPath)
+HookSHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken, PWSTR *ppszPath)
 {
     *ppszPath = NULL;
     if (IsEqualGUID(rfid, &FOLDERID_RoamingAppData))
     {
-        WCHAR appdata_path[MAX_PATH+1] = {0};
+        WCHAR appdata_path[MAX_PATH + 1] = {0};
         if (!get_appdt_path(appdata_path, MAX_PATH))
         {
             return S_FALSE;
         }
-    #if defined(DLL_INJECT)
-        if (_wgetenv(L"LIBPORTABLE_UI_PROCESS") && browser_times_compare(appdata_path, 7))
-        {
-            return sSHGetKnownFolderPathStub(rfid,dwFlags,hToken,ppszPath);
-        }
-    #endif
         *ppszPath = CoTaskMemAlloc(sizeof(appdata_path));
         if (!*ppszPath)
         {
@@ -317,9 +228,9 @@ HookSHGetKnownFolderPath(REFKNOWNFOLDERID rfid,DWORD dwFlags,HANDLE hToken,PWSTR
         PathRemoveBackslashW(*ppszPath);
         return S_OK;
     }
-    else if (IsEqualGUID(rfid, &FOLDERID_LocalAppData) || IsEqualGUID(rfid, &FOLDERID_ProgramData))
+    if (IsEqualGUID(rfid, &FOLDERID_LocalAppData) || IsEqualGUID(rfid, &FOLDERID_ProgramData))
     {
-        WCHAR localdt_path[MAX_PATH+1] = {0};
+        WCHAR localdt_path[MAX_PATH + 1] = {0};
         if (!get_localdt_path(localdt_path, MAX_PATH))
         {
             return S_FALSE;
@@ -333,17 +244,18 @@ HookSHGetKnownFolderPath(REFKNOWNFOLDERID rfid,DWORD dwFlags,HANDLE hToken,PWSTR
         PathRemoveBackslashW(*ppszPath);
         return S_OK;
     }
-    return sSHGetKnownFolderPathStub(rfid,dwFlags,hToken,ppszPath);
+    return sSHGetKnownFolderPathStub(rfid, dwFlags, hToken, ppszPath);
 }
 
 static void
 init_portable(void)
 {
-#define DLD(s,h) {#s, (void*)(Hook##s), (pointer_to_handler*)(void*)(&h)}
-    if (!_wgetenv(L"LIBPORTABLE_SETUP_DEFINED") && ini_read_int("General", "Portable", ini_portable_path, true) > 0)
+#define DLD(s, h) {#s, (void*)(Hook##s), (pointer_to_handler*)(void*)(&h)}
+    if (!_wgetenv(L"LIBPORTABLE_SETUP_DEFINED") &&
+        ini_read_int("General", "Portable", ini_portable_path, true) > 0)
     {
-        int i;
         HMODULE shell32;
+        int i;
         const dyn_link_desc api_tables[] =
         {
               DLD(SHGetSpecialFolderLocation, sSHGetSpecialFolderLocationStub)
@@ -352,7 +264,8 @@ init_portable(void)
             , DLD(SHGetKnownFolderIDList, sSHGetKnownFolderIDListStub)
             , DLD(SHGetKnownFolderPath, sSHGetKnownFolderPathStub)
         };
-        int func_num = sizeof(api_tables)/sizeof(api_tables[0]);
+        int func_num = sizeof(api_tables) / sizeof(api_tables[0]);
+
         if ((shell32 = GetModuleHandleW(L"shell32.dll")) == NULL)
         {
         #ifdef _LOGDEBUG
@@ -362,11 +275,11 @@ init_portable(void)
         }
         if (!m_target[0])
         {
-            for (i = 0 ; i < func_num; i++)
+            for (i = 0; i < func_num; i++)
             {
                 m_target[i] = (uintptr_t)GetProcAddress(shell32, api_tables[i].name);
             }
-            for (i = 0 ; m_target[i] != 0 && i < func_num; i++)
+            for (i = 0; i < func_num && m_target[i] != 0; i++)
             {
                 creator_hook((void*)m_target[i], api_tables[i].hook, (void **)api_tables[i].original);
             }
@@ -375,15 +288,12 @@ init_portable(void)
 #undef DLD
 }
 
-#if !defined(DLL_INJECT)
-static
-#endif
-void window_hooks(void)
+static void
+window_hooks(void)
 {
     ini_cache plist = iniparser_create_cache(ini_portable_path, false, true);
     if (plist)
     {
-        /* FoxNest 精简后仅保留老板键功能, 官方 Firefox 的更新由自身机制负责 */
         if (inicache_read_int("General", "Bosskey", &plist) > 0)
         {
             CloseHandle((HANDLE)_beginthreadex(NULL, 0, &bosskey_thread, NULL, 0, NULL));
@@ -392,74 +302,13 @@ void window_hooks(void)
     }
 }
 
-#ifdef DLL_INJECT
-static unsigned WINAPI
-observer_thread(void *lparam)
-{
-    int count = 54;
-    while (!stop_requested && --count)
-    {
-        Sleep(100);
-    }
-    if (!count)
-    {
-        HWND moz_hwnd = get_moz_hwnd();
-        if (moz_hwnd)
-        {
-            SendMessageW(moz_hwnd, PORTABLE_HOOK, (intptr_t)moz_hwnd, 0);
-            CloseHandle(pthead_observer);
-            pthead_observer = NULL;
-        }
-    }
-#ifdef _LOGDEBUG
-    logmsg("observer_thread[%lu] return\n", GetCurrentThreadId());
-#endif
-    return 0;
-}
-
-static void
-init_observer(void)
-{
-    if (!pthead_observer)
-    {
-        uintptr_t tid = GetCurrentThreadId();
-        pthead_observer = (HANDLE)_beginthreadex(NULL, 0, &observer_thread, (void *)tid, 0, NULL);
-    }
-}
-
-void
-wait_observer(void)
-{
-    if (pthead_observer)
-    {
-        stop_requested = true;
-        MsgWaitForMultipleObjects(
-           1,                // 等待的对象数量
-           &pthead_observer, // 线程句柄
-           FALSE,            // 等待任意一个对象
-           INFINITE,         // 无限等待
-           QS_ALLINPUT       // 监听所有输入事件
-        );
-        CloseHandle(pthead_observer);
-        pthead_observer = NULL;
-    }
-}
-#endif
-
-/* uninstall hook and clean up */
 void
 undo_it(void)
 {
-    close_mutex();
-    /* 反注册uia */
-    un_uia();
-    /* 解除快捷键 */
     uninstall_bosskey();
-    /* 清理启动过的进程树 */
-    kill_trees();
     MH_Uninitialize();
 #ifdef _LOGDEBUG
-    logmsg("[%lu]all clean!\n", GetCurrentProcessId());
+    logmsg("[%lu] all clean!\n", GetCurrentProcessId());
 #endif
 }
 
@@ -467,7 +316,8 @@ static bool
 init_hook_data(uint32_t mask)
 {
     WCHAR appdt[MAX_PATH] = {0};
-    bool gpu = mask & HAS_GPU;
+    WCHAR *restart = NULL;
+
     if (!ini_path_init())
     {
     #ifdef _LOGDEBUG
@@ -475,117 +325,38 @@ init_hook_data(uint32_t mask)
     #endif
         return false;
     }
-    if (!gpu && !get_appdt_path(appdt, MAX_PATH))
+    if (!get_appdt_path(appdt, MAX_PATH))
     {
     #ifdef _LOGDEBUG
-        logmsg("get_appdt_path(%ls) return false!\n", appdt);
+        logmsg("get_appdt_path() return false!\n");
     #endif
         return false;
     }
     if (MH_Initialize() != MH_OK)
     {
     #ifdef _LOGDEBUG
-        logmsg("MH_Initialize false!!!!\n");
-    #endif
-        return false;
-    }
-    if (gpu)
-    {
-    #ifndef DLL_INJECT
-        CloseHandle((HANDLE)_beginthreadex(NULL, 0, &init_exeception, NULL, 0, NULL));
-    #endif
-    #ifdef _LOGDEBUG
-        logmsg("GPU process runing, pid = %lu\n", GetCurrentProcessId());
+        logmsg("MH_Initialize failed!\n");
     #endif
         return false;
     }
     if (mask & HAS_BGT)
     {
         init_portable();
-    #ifdef _LOGDEBUG
-        logmsg("Backgroundtask process runing, pid = %lu\n", GetCurrentProcessId());
-    #endif
         return false;
     }
-    if (true)
+    restart = _wgetenv(L"MOZ_APP_RESTART");
+    if (restart || !_wgetenv(L"LIBPORTABLE_FILEIO_DEFINED"))
     {
-        HANDLE mutex = OpenFileMappingW(PAGE_READONLY, false, LIBTBL_LOCK);
-        WCHAR *restart = _wgetenv(L"MOZ_APP_RESTART");
-        uint32_t tid = GetCurrentThreadId();
-        if (restart)
-        {
-        #ifdef _LOGDEBUG
-            logmsg("MOZ_RESTART_DEFINED!\n");
-        #endif
-        }
-    /*
-    #ifdef _LOGDEBUG
-        for (char **env = environ; *env != NULL; env++) {
-            logmsg("%s\n", *env);
-        }
-    #endif
-    */
-        if (restart || !_wgetenv(L"LIBPORTABLE_FILEIO_DEFINED"))
-        {
-            write_file(appdt);
-        }
-        else
-        {
-        #ifdef _LOGDEBUG
-            logmsg("LIBPORTABLE_FILEIO_DEFINED!\n");
-        #endif
-        }
-        if (!_wgetenv(L"LIBPORTABLE_SETENV_DEFINED"))
-        {
-            setenv_tt();
-        }
-        else
-        {
-        #ifdef _LOGDEBUG
-            logmsg("LIBPORTABLE_SETENV_DEFINED!\n");
-        #endif
-        }
-        if ((!mutex || restart) && is_browser())
-        {
-            if (restart)
-            {
-                _wputenv(L"MOZ_APP_RESTART=");
-            }
-        #if defined(DLL_INJECT) || defined(ESR115)
-          #if !defined(ESR115)
-            if (e_browser_ver < 151)
-          #endif
-            {
-                rewrite_json(appdt);
-            }
-        #endif
-            // 启动器进程重定向注册表路径
-        #ifdef DLL_INJECT
-            init_portable();
-        #endif
-            // 获取子进程参数
-            init_safed();
-        #ifdef DLL_INJECT
-            init_exequit();
-            init_exemsg(tid);
-            init_observer();
-        #endif
-        #ifdef _LOGDEBUG
-            logmsg("[%lu]Launcher process runing, mutex = %s\n", GetCurrentProcessId(), mutex ? "true" : "false");
-        #endif
-            return false;
-        }
-        if (_wgetenv(L"LIBPORTABLE_SETUP_DEFINED") || wcreate_dir(appdt))
-        {
-            _wputenv(L"LIBPORTABLE_UI_PROCESS=1");
-            init_portable();
-            init_safed();
-            init_exemsg(tid);
-        #ifdef _LOGDEBUG
-            logmsg("[%lu]UI process runing, MOZ_APP_DATA[%s]\n", GetCurrentProcessId(), getenv("MOZ_APP_DATA"));
-        #endif
-        }
-        CloseHandle(mutex);
+        write_file(appdt);
+    }
+    if (!_wgetenv(L"LIBPORTABLE_SETENV_DEFINED"))
+    {
+        setenv_tt();
+    }
+    init_portable();
+    if (restart)
+    {
+        _wputenv(L"MOZ_APP_RESTART=");
     }
     return true;
 }
@@ -594,70 +365,64 @@ static bool
 child_proces_if(uint32_t *pmask)
 {
     bool ret = false;
-    if (e_browser > MOZ_UNKOWN)
+    int count = 0;
+    LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &count);
+
+    if (args == NULL)
     {
-        int    count = 0;
-        LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &count);
-        if (NULL != args)
+        return false;
+    }
+    for (int i = 1; i < count; ++i)
+    {
+        if (check_arg(args[i], L"backgroundtask", NULL))
         {
-            if (count > 1)
+            if (pmask)
             {
-                if (e_browser == MOZ_ICEWEASEL && _wcsicmp(args[count - 1], L"gpu") == 0)
-                {
-                    if (pmask)
-                    {
-                        *pmask |= HAS_GPU;
-                    }
-                }
-                else
-                {
-                    for (int i = 1; i < count; ++i)
-                    {
-                        if (check_arg(args[i], L"backgroundtask", NULL))
-                        {
-                            *pmask |= HAS_BGT;
-                            break;
-                        }
-                        if ((ret = check_arg(args[i], L"contentproc", L"parentBuildID")))
-                        {
-                            break;
-                        }
-                    }
-                }
+                *pmask |= HAS_BGT;
             }
-            LocalFree(args);
+            break;
+        }
+        if ((ret = check_arg(args[i], L"contentproc", L"parentBuildID")))
+        {
+            break;
         }
     }
+    LocalFree(args);
     return ret;
 }
 
 void
 do_it(void)
 {
-    if (!_wgetenv(L"LIBPORTABLE_WONT_EANBLED"))
+    uint32_t mask = 0;
+
+    if (_wgetenv(L"LIBPORTABLE_WONT_EANBLED"))
     {
-        uint32_t mask = 0;
-        e_browser = is_ff_official(&e_browser_ver);
-        if (initialize_memset() && !child_proces_if(&mask) && init_hook_data(mask))
-        {
-            if (e_browser > MOZ_UNKOWN && !no_gui_boot())
-            {
-                window_hooks();
-            }
-        }
+        return;
+    }
+    e_browser = is_ff_official(&e_browser_ver);
+    if (e_browser == MOZ_UNKOWN)
+    {
+        return;
+    }
+    if (child_proces_if(&mask))
+    {
+        return;
+    }
+    if (init_hook_data(mask) && !no_gui_boot())
+    {
+        window_hooks();
     }
 }
 
-/* This is standard DllMain function. */
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#if defined(LIBPORTABLE_EXPORTS) || !defined(LIBPORTABLE_STATIC)
-int CALLBACK
-_DllMainCRTStartup(HINSTANCE hModule, DWORD dwReason, LPVOID lpvReserved)
+BOOL WINAPI
+DllMain(HINSTANCE hModule, DWORD dwReason, LPVOID lpvReserved)
 {
-    switch(dwReason)
+    switch (dwReason)
     {
     case DLL_PROCESS_ATTACH:
         dll_module = (HMODULE)hModule;
@@ -669,9 +434,6 @@ _DllMainCRTStartup(HINSTANCE hModule, DWORD dwReason, LPVOID lpvReserved)
         break;
     case DLL_PROCESS_DETACH:
         undo_it();
-    #if defined(ENABLE_TCMALLOC)
-        FreeLibraryAndExitThread(dll_module, 0);
-    #endif
         break;
     case DLL_THREAD_ATTACH:
         break;
@@ -682,7 +444,6 @@ _DllMainCRTStartup(HINSTANCE hModule, DWORD dwReason, LPVOID lpvReserved)
     }
     return true;
 }
-#endif  /* LIBPORTABLE_EXPORTS */
 
 #ifdef __cplusplus
 }

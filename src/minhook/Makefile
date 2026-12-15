@@ -15,12 +15,7 @@ $(error You must define the INCLUDE environment variable for cross-compilation. 
   export INCLUDE=".:$(MOZ_FETCHES_DIR)/vs/VC/Tools/MSVC/$(cl_version)/atlmfc/include:$(MOZ_FETCHES_DIR)/vs/VC/Tools/MSVC/$(cl_version)/include")
 endif
 
-ifeq ($(ESR115), 1)
-CFLAGS += -DESR115
-CFLAGS += -fms-compatibility-version=19.39
-else
 CFLAGS += -fms-compatibility-version=19.51
-endif
 
 ifneq ($(MOZ_FETCHES_DIR),)
 
@@ -77,4 +72,3 @@ $(DEP)/trampoline.o    : $(SRC)/trampoline.c $(SRC)/trampoline.h
 .PHONY		       : clean
 clean                  : 
 	-rm -rf $(DISTDIR) $(DEP)
-
