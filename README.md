@@ -24,10 +24,11 @@ Everything else from upstream (SafeEx / whitelist, ProxyExe, OnTabs, update/upch
    - `FoxNest(example).ini`
    - `Tools\setdll32.exe` and `Tools\setdll64.exe`
 3. Close all Firefox windows and run `inject.cmd`:
-   - `inject.cmd` auto-detects the installed official Firefox.
+   - `inject.cmd` auto-detects Firefox from the script directory, its parent / sibling `Firefox` folders, the Windows registry, and the default install paths.
    - `inject.cmd "C:\Program Files\Mozilla Firefox"` targets a specific directory.
    - The script reads the Firefox version and PE architecture, validates the matching `FoxNest.dll`, backs up `mozglue.dll`, and injects the DLL. Re-running it is safe and upgrades the injected DLL.
    - Run from an elevated prompt if Firefox is installed under `Program Files`.
+   - The script pauses at the end so double-click users can read the result. Set `FOXNEST_NO_PAUSE=1` to disable the pause for unattended runs.
 4. Uninstall with `inject.cmd /u` (restores `mozglue.dll.bak`).
 
 The script only accepts official Firefox / Firefox ESR with `ProductName` = `Firefox` and rejects versions older than 132 and ARM64 builds.

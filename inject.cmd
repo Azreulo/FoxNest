@@ -46,6 +46,9 @@ goto :have_target
 
 :detect
 if exist "%BASE%firefox.exe" set "FFEXE=%BASE%firefox.exe"
+if not defined FFEXE if exist "%BASE%..\firefox.exe" set "FFEXE=%BASE%..\firefox.exe"
+if not defined FFEXE if exist "%BASE%..\Firefox\firefox.exe" set "FFEXE=%BASE%..\Firefox\firefox.exe"
+if not defined FFEXE if exist "%BASE%Firefox\firefox.exe" set "FFEXE=%BASE%Firefox\firefox.exe"
 if defined FFEXE goto :from_exe
 call :detect_from_registry
 if defined FFEXE goto :from_exe
@@ -218,7 +221,8 @@ echo      Firefox : !PRODUCT_VERSION! (!CHANNEL!, !BITS!-bit)
 echo      Install : !FFDIR!
 echo      Backup  : !FFDIR!mozglue.dll.bak
 echo      Uninstall: inject.cmd /u
-exit /b 0
+set "EXIT_CODE=0"
+goto :finish
 
 :do_uninstall
 if not exist "!FFDIR!mozglue.dll.bak" (
@@ -233,7 +237,8 @@ if errorlevel 1 (
 del /f /q "!FFDIR!mozglue.dll.bak" >nul
 if exist "!FFDIR!FoxNest.dll" del /f /q "!FFDIR!FoxNest.dll" >nul
 echo [OK] FoxNest removed, mozglue.dll restored.
-exit /b 0
+set "EXIT_CODE=0"
+goto :finish
 
 :detect_from_registry
 call :try_reg_root "HKLM\SOFTWARE\Mozilla\Mozilla Firefox"
@@ -308,4 +313,11 @@ exit /b 0
 :fail
 echo.
 echo [FAIL] Operation aborted.
-exit /b 1
+set "EXIT_CODE=1"
+
+:finish
+if not defined FOXNEST_NO_PAUSE (
+    echo.
+    pause
+)
+exit /b %EXIT_CODE%
