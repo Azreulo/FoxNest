@@ -5,9 +5,8 @@
 #include <shlwapi.h>
 
 static int g_atom = 0;
-static uint32_t bosskey_id = 0;
 
-bool
+static bool
 init_bosskey(const LPWNDINFO pinfo)
 {
     WCHAR atom[8 + 1] = {0};
@@ -20,7 +19,7 @@ init_bosskey(const LPWNDINFO pinfo)
     return RegisterHotKey(NULL, pinfo->atom_str, pinfo->key_mod, pinfo->key_vk);
 }
 
-int CALLBACK
+static int CALLBACK
 find_chwnd(HWND hwnd, LPARAM lParam)
 {
     LPWNDINFO pinfo = (LPWNDINFO)lParam;
@@ -146,7 +145,7 @@ parse_key(const char *token)
     return 0;
 }
 
-void
+static void
 set_hotkey(LPWNDINFO pinfo)
 {
     char *lpstr = NULL;
@@ -210,19 +209,9 @@ set_hotkey(LPWNDINFO pinfo)
     }
 }
 
-uint32_t WINAPI
-get_bosskey_id(void)
-{
-    return bosskey_id;
-}
-
 void WINAPI
 uninstall_bosskey(void)
 {
-    if (bosskey_id)
-    {
-        bosskey_id = 0;
-    }
     if (g_atom)
     {
         UnregisterHotKey(NULL, g_atom);
@@ -238,7 +227,6 @@ bosskey_thread(void *lparam)
     {
         WNDINFO  ff_info = {0};
         ff_info.hPid = GetCurrentProcessId();
-        bosskey_id = GetCurrentThreadId();
         set_hotkey(&ff_info);
         if (init_bosskey(&ff_info))
         {

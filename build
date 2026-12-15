@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
 
-esr115=0
-
-for arg in "$@"
-do
-  if [ ! -z "$arg" ] && [ "$arg" = "ESR115=1" ]; then
-    esr115=1
-    break
-  fi
-done
-
-if [ "$esr115" = "1" ]; then
-  export cl_version="14.39.33519"
-  export sdk_version="10.0.22621.0"
-else
-  export cl_version="14.51.36231"
-  export sdk_version="10.0.28000.0"
-fi
+export cl_version="14.51.36231"
+export sdk_version="10.0.28000.0"
 
 if [ -z "$MOZ_FETCHES_DIR" ]; then
   export MOZ_FETCHES_DIR=/builds/worker/fetches

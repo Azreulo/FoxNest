@@ -1,66 +1,93 @@
 # FoxNest
 
-Portable runtime for **Firefox / Firefox ESR (Windows)**, based on [adonais/libportable](https://github.com/adonais/libportable) (BSD).
+Portable runtime for **official Firefox / Firefox ESR (Windows)**, based on [adonais/libportable](https://github.com/adonais/libportable) (BSD).
 
 ## Scope
 
-FoxNest is a trimmed fork with a narrow focus — **only the official Firefox / latest ESR is supported**. Releases follow upstream Firefox ESR updates.
-
-Kept features:
+FoxNest is a trimmed fork focused on official Firefox / ESR **132 or newer**.
+Only the following features are kept:
 
 | Feature | Description |
 |---|---|
-| Portable | Redirect `AppData` / `LocalAppData` / `ProgramData` into the browser directory (`../Profiles`), config & cache stay with the browser |
-| Bosskey | Global boss hotkey to hide/restore Firefox windows |
-| `[Env]` section | Auto-inject environment variables from `FoxNest.ini` |
+| Portable | Redirect `AppData` / `LocalAppData` / `ProgramData` into the browser directory (`../Profiles`); config and cache stay with the browser |
+| Bosskey | Global hotkey to hide/restore Firefox windows |
+| `[Env]` section | Inject environment variables from `FoxNest.ini` |
 
-Removed (compared to upstream): SafeEx / process whitelist, ProxyExe (external process), OnTabs, aria2c download takeover, UBO installer, Iceweasel auto-update, Zen / LibreWolf / SkyKaKapo / Iceweasel support.
+Everything else from upstream (SafeEx / whitelist, ProxyExe, OnTabs, update/upcheck, UBO installer, aria2/download takeover, DisableScan, multi-browser support and the tete CPU helpers) has been removed from the source and build.
 
 ## Usage
 
-1. Get the `FoxNest-binaries` artifact from the GitHub Action (contains `x64\FoxNest.dll`, `x86\FoxNest.dll`, `inject.cmd`, `FoxNest(example).ini`) and the injection tools `setdll32.exe` / `setdll64.exe` ([SourceForge Tools](https://sourceforge.net/projects/libportable/files/Tools/)).
-2. Put `inject.cmd`, `setdll32/64.exe`, and the `x64\` / `x86\` folders in one place.
-3. Run `inject.cmd <Firefox目录>` — it detects the Firefox architecture from the PE header and injects the matching `FoxNest.dll` into `mozglue.dll`, then creates `FoxNest.ini` on first run.
-4. Uninstall with `inject.cmd /u` (restores the `mozglue.dll.bak` backup).
+1. Download the latest `FoxNest-binaries` artifact from GitHub Actions.
+2. Extract the artifact. It contains:
+   - `x64\FoxNest.dll` and `x86\FoxNest.dll`
+   - `inject.cmd`
+   - `FoxNest(example).ini`
+   - `Tools\setdll32.exe` and `Tools\setdll64.exe`
+3. Close all Firefox windows and run `inject.cmd`:
+   - `inject.cmd` auto-detects the installed official Firefox.
+   - `inject.cmd "C:\Program Files\Mozilla Firefox"` targets a specific directory.
+   - The script reads the Firefox version and PE architecture, validates the matching `FoxNest.dll`, backs up `mozglue.dll`, and injects the DLL. Re-running it is safe and upgrades the injected DLL.
+   - Run from an elevated prompt if Firefox is installed under `Program Files`.
+4. Uninstall with `inject.cmd /u` (restores `mozglue.dll.bak`).
 
-> Close Firefox before injecting. Antivirus software may flag import-table modification — use at your own risk.
+The script only accepts official Firefox / Firefox ESR with `ProductName` = `Firefox` and rejects versions older than 132 and ARM64 builds.
+
+> Antivirus software may flag import-table modification. Use at your own risk.
 
 ## Configuration
 
-`FoxNest.dll` reads `FoxNest.ini` next to `mozglue.dll`. A template is auto-created (`FoxNest(example).ini`). Bosskey hotkey accepts readable names:
+`FoxNest.dll` reads `FoxNest.ini` next to `mozglue.dll`. The script creates it from the template on first run:
 
 ```ini
 [General]
 Portable=1
 PortableDataPath=../Profiles
-Bosskey=1
+Bosskey=0
+
+[Env]
+TmpDataPath=
 
 [attach]
 Hotkey=Alt+Q
 ```
 
-Modifiers: `Ctrl` `Alt` `Shift` `Win` (at least one). Keys: `A-Z`, `0-9`, `F1-F24`, named keys (`Esc` `Tab` `Space` `Enter` `Home` `End` `PgUp` `PgDn` `Ins` `Del` `Left` `Right` `Up` `Down` `Prtsc` `Pause`), symbol keys (`` ` `` `~` `-` `=` `[` `]` `\` `;` `'` `,` `.` `/`). Decimal virtual key codes (old format) are still accepted. Default: `Ctrl+Shift+~`.
+`Bosskey=1` enables the global hotkey. The `Hotkey` value accepts readable names:
+
+- Modifiers: `Ctrl`, `Alt`, `Shift`, `Win` (at least one)
+- Keys: `A-Z`, `0-9`, `F1-F24`, named keys (`Esc`, `Tab`, `Space`, `Enter`, `Home`, `End`, `PgUp`, `PgDn`, `Ins`, `Del`, `Left`, `Right`, `Up`, `Down`, `Prtsc`, `Pause`) and symbol keys (`` ` `` `~` `-` `=` `[` `]` `\` `;` `'` `,` `.` `/`)
+- Legacy decimal virtual-key combinations are still accepted.
+- The default hotkey is `Ctrl+Shift+~`.
 
 ## Build
 
-Local (VS 2015+ command prompt):
+Local build (Visual Studio 2015+ or newer developer prompt, x64 or x86):
 
 ```bat
 nmake -f Makefile.msvc clean
 nmake -f Makefile.msvc
 ```
 
-Output: `Release64\FoxNest.dll` (or `Release32\FoxNest.dll` with an x86 prompt) — both architectures share the same `FoxNest.dll` name, separated by output directory.
+Output: `Release64\FoxNest.dll` or `Release32\FoxNest.dll`.
 
-Or just push to `master` — the GitHub Action builds both architectures on Windows and publishes the `FoxNest-binaries` artifact.
+The GitHub Actions workflow builds both architectures on:
 
-## Sync with upstream
+- every push to `master`,
+- manual `workflow_dispatch`,
+- a scheduled run every two weeks (weekly Monday trigger with a 14-day gate).
+
+The `FoxNest-binaries` artifact is retained for 60 days.
+
+## Upstream
 
 ```bash
 git remote add upstream https://github.com/adonais/libportable.git
-git fetch upstream && git merge upstream/master
+git fetch upstream
 ```
+
+The upstream base used for this fork is recorded by the repository history.
 
 ## License
 
 BSD, see `COPYING.BSD`. All credit for the original runtime goes to [adonais](https://github.com/adonais).
+
+The bundled `setdll32.exe` / `setdll64.exe` tools come from [adonais/setdll](https://github.com/adonais/setdll) (MIT); see `tools/setdll/LICENSE.md`.

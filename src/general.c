@@ -2,31 +2,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <time.h>
 #include <io.h>
-#if defined(DLL_INJECT)
-#include <sys/types.h>
-#include <sys/stat.h>
-#endif
-#include <process.h>
 #include <shlwapi.h>
-#include <tlhelp32.h>
 #include <shlobj.h>
 #include "general.h"
 #include "ini_parser.h"
-#include "lz4.h"
-#include "cjson.h"
-#include "json_paser.h"
-#include "cpu_info.h"
 
 #ifdef _MSC_VER
 #include <stdarg.h>
 #endif
 
 #define MAX_MESSAGE 1024
-#define MAX_ALLSECTIONS 640
-#define SECTION_NAMES 32
-#define MAX_SECTION 16
 
 typedef DWORD(WINAPI *PFNGFVSW)(LPCWSTR, LPDWORD);
 typedef DWORD(WINAPI *PFNGFVIW)(LPCWSTR, DWORD, DWORD, LPVOID);
@@ -45,7 +31,6 @@ static PFNVQVW pfnVerQueryValueW = NULL;
 char ini_portable_path[MAX_PATH + 1] = {0};
 WCHAR xre_profile_path[MAX_BUFF] = {0};
 WCHAR xre_profile_local_path[MAX_BUFF] = {0};
-LoadLibraryExPtr sLoadLibraryExStub = NULL;
 m_family e_browser = MOZ_UNKOWN;
 int e_browser_ver = 0;
 
@@ -177,7 +162,7 @@ init_verinfo(void) /* 初始化version.dll里面的三个函数 */
 }
 
 static bool
-get_product_name(LPCWSTR filepath, LPWSTR out_string, size_t len, int *pver, const bool plugin)
+get_product_name(LPCWSTR filepath, LPWSTR out_string, size_t len, int *pver)
 {
     bool ret = false;
     HMODULE hver = NULL;
@@ -188,10 +173,6 @@ get_product_name(LPCWSTR filepath, LPWSTR out_string, size_t len, int *pver, con
         DWORD dw_size = 0;
         DWORD dw_handle = 0;
         WCHAR block[NAMES_LEN + 1] = {0};
-        if (plugin && !out_string)
-        {
-            break;
-        }
         if ((hver = init_verinfo()) == NULL)
         {
             break;
@@ -241,18 +222,11 @@ get_product_name(LPCWSTR filepath, LPWSTR out_string, size_t len, int *pver, con
             }
             for (uint16_t i = 0; i < (cb / sizeof(LANGANDCODEPAGE)); ++i)
             {
-                if (plugin)
-                {
-                    _snwprintf(block, NAMES_LEN, L"\\StringFileInfo\\%s\\ProductName", L"040904e4");
-                }
-                else
-                {
-                    _snwprintf(block,
-                               NAMES_LEN,
-                               L"\\StringFileInfo\\%04x%04x\\ProductName",
-                               lpTranslate[i].wLanguage,
-                               lpTranslate[i].wCodePage);
-                }
+                _snwprintf(block,
+                           NAMES_LEN,
+                           L"\\StringFileInfo\\%04x%04x\\ProductName",
+                           lpTranslate[i].wLanguage,
+                           lpTranslate[i].wCodePage);
                 if ((ret = pfnVerQueryValueW((LPCVOID) buffer, (LPCWSTR) block, (LPVOID *) &pTmp, &cb)))
                 {
                     out_string[0] = L'\0';
@@ -276,22 +250,6 @@ get_product_name(LPCWSTR filepath, LPWSTR out_string, size_t len, int *pver, con
     return ret;
 }
 
-static WCHAR *
-util_make_u16(const char *utf8, WCHAR *utf16, int len)
-{
-    *utf16 = 0;
-    int m = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, utf16, len);
-    if (m > 0 && m <= len)
-    {
-        utf16[m-1] = 0;
-    }
-    else if (len > 0)
-    {
-        utf16[len-1] = 0;
-    }
-    return utf16;
-}
-
 static char *
 util_make_u8(const WCHAR *utf16, char *utf8, int len)
 {
@@ -307,27 +265,6 @@ util_make_u8(const WCHAR *utf16, char *utf8, int len)
     }
     return utf8;
 }
-
-/** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
- * 替换unix风格的路径符号
- */
-static char *
-chr_replace(char *path)
-{
-    const char *lp = NULL;
-    intptr_t pos;
-    do
-    {
-        lp = strchr(path, '/');
-        if (lp)
-        {
-            pos = lp - path;
-            path[pos] = '\\';
-        }
-    } while (lp != NULL);
-    return path;
-}
-
 
 static WCHAR *
 wchr_replace(WCHAR *path)
@@ -347,110 +284,6 @@ wchr_replace(WCHAR *path)
 }
 
 
-/** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
- * c风格的unicode字符串替换函数
- */
-LPWSTR WINAPI
-wstr_replace(LPWSTR in, const size_t in_size, LPCWSTR pattern, LPCWSTR by)
-{
-    WCHAR *in_ptr = in;
-    WCHAR res[MAX_PATH + 1] = { 0 };
-    size_t resoffset = 0;
-    WCHAR *needle;
-    while ((needle = wcsstr(in, pattern)) && resoffset < in_size)
-    {
-        wcsncpy(res + resoffset, in, needle - in);
-        resoffset += needle - in;
-        in = needle + (int) wcslen(pattern);
-        wcsncpy(res + resoffset, by, wcslen(by));
-        resoffset += (int) wcslen(by);
-    }
-    wcscpy(res + resoffset, in);
-    _snwprintf(in_ptr, in_size, L"%s", res);
-    return in_ptr;
-}
-
-char* WINAPI
-str_replace(char *in, const size_t in_size, const char *pattern, const char *by)
-{
-    WCHAR in_ptr[MAX_PATH + 1] = {0};
-    WCHAR by_ptr[MAX_PATH + 1] = {0};
-    WCHAR pattern_ptr[MAX_PATH + 1] = {0};
-    util_make_u16(in, in_ptr, MAX_PATH);
-    util_make_u16(by, by_ptr, MAX_PATH);
-    util_make_u16(pattern, pattern_ptr, MAX_PATH);
-    wstr_replace(in_ptr, in_size, pattern_ptr, by_ptr);
-    util_make_u8(in_ptr, in, (int)in_size);
-    return in;
-}
-
-static bool
-path_strip_suffix(char *path)
-{
-    uint8_t mark = 0;
-    int len = (int) strlen(path);
-    char *lp = chr_replace(path);
-    if (!lp)
-    {
-        return false;
-    }
-    if (path[len - 1] == '\"')
-    {
-        mark = '\"';
-    }
-    for (int i = len; i > 0; --i)
-    {
-        if (lp[i] == '\\')
-        {
-            if (mark)
-            {
-                lp[i] = mark;
-                lp[i+1] = '\0';
-            }
-            else
-            {
-                lp[i] = '\0';
-            }
-            break;
-        }
-    }
-    return true;
-}
-
-static WCHAR *
-rand_str(WCHAR *str, const int len)
-{
-    srand((uint32_t)time(0) + GetCurrentProcessId());
-    for (int i = 0; i < len; ++i)
-    {
-        str[i] = L'A' + rand() % 26;
-    }
-    str[len] = 0;
-    return str;
-}
-
-static bool
-try_write(LPCWSTR dir)
-{
-#define LEN_NAME 6
-    HANDLE pfile = INVALID_HANDLE_VALUE;
-    WCHAR dist_path[MAX_PATH] = {0};
-    WCHAR temp[LEN_NAME + 1] = {0};
-    _snwprintf(dist_path, MAX_PATH, L"%s\\%s", dir, rand_str(temp, LEN_NAME));
-    pfile = CreateFileW(dist_path, GENERIC_READ |
-            GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY |
-            FILE_FLAG_DELETE_ON_CLOSE, NULL);
-    if (pfile == INVALID_HANDLE_VALUE)
-    {
-    #ifdef _LOGDEBUG
-        logmsg("create %ls failed\n", dist_path);
-    #endif
-    }
-    CloseHandle(pfile);
-    return (pfile != INVALID_HANDLE_VALUE);
-#undef LEN_NAME
-}
-
 static bool
 wexist_dir(LPCWSTR path)
 {
@@ -458,17 +291,6 @@ wexist_dir(LPCWSTR path)
     if (fileattr != INVALID_FILE_ATTRIBUTES)
     {
         return (fileattr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    }
-    return false;
-}
-
-bool WINAPI
-wexist_file(LPCWSTR path)
-{
-    DWORD fileattr = GetFileAttributesW(path);
-    if (fileattr != INVALID_FILE_ATTRIBUTES)
-    {
-        return (fileattr & FILE_ATTRIBUTE_DIRECTORY) == 0;
     }
     return false;
 }
@@ -495,34 +317,6 @@ wcreate_dir(LPCWSTR dir)
     return (wexist_dir(tmp_name)? true: (CreateDirectoryW(tmp_name, NULL)));
 }
 
-
-/** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
- * mode = 0, 目录是否存在
- * mode > 0, 目录是否存在并可写.
- */
-bool WINAPI
-exist_dir(const char *path, int mode)
-{
-    bool  res = false;
-    DWORD fileattr = 0;
-    LPWSTR u16_path = ini_utf8_utf16(path, NULL);
-    if (!u16_path)
-    {
-        return false;
-    }
-    if ((fileattr = GetFileAttributesW(u16_path)) !=
-        INVALID_FILE_ATTRIBUTES)
-    {
-        res = (fileattr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    }
-    if (res && mode > 0)
-    {
-        res = try_write(u16_path);
-    }
-    free(u16_path);
-    return res;
-}
-
 /** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
  * mscrt _access for utf-8
  */
@@ -539,20 +333,6 @@ exist_file(const char *path, int mode)
     {
         res = true;
     }
-    free(u16_path);
-    return res;
-}
-
-bool WINAPI
-create_dir(const char *dir)
-{
-    bool   res = false;
-    LPWSTR u16_path = ini_utf8_utf16(dir, NULL);
-    if (!u16_path)
-    {
-        return false;
-    }
-    res = wcreate_dir(u16_path);
     free(u16_path);
     return res;
 }
@@ -671,82 +451,6 @@ get_moz_hwnd(void)
     return NULL;
 }
 
-bool WINAPI
-is_gui(LPCWSTR lpFileName)
-{
-    IMAGE_DOS_HEADER dos_header;
-    IMAGE_NT_HEADERS pe_header;
-    bool ret = false;
-    HANDLE hFile = CreateFileW(lpFileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (!goodHandle(hFile))
-    {
-        return ret;
-    }
-    do
-    {
-        DWORD readed = 0;
-        DWORD m_ptr = SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
-        if (INVALID_SET_FILE_POINTER == m_ptr)
-        {
-            break;
-        }
-        ret = ReadFile(hFile, &dos_header, sizeof(IMAGE_DOS_HEADER), &readed, NULL);
-        if (ret && readed != sizeof(IMAGE_DOS_HEADER) && dos_header.e_magic != 0x5a4d)
-        {
-            break;
-        }
-        m_ptr = SetFilePointer(hFile, dos_header.e_lfanew, NULL, FILE_BEGIN);
-        if (INVALID_SET_FILE_POINTER == m_ptr)
-        {
-            break;
-        }
-        ret = ReadFile(hFile, &pe_header, sizeof(IMAGE_NT_HEADERS), &readed, NULL);
-        if (ret && readed != sizeof(IMAGE_NT_HEADERS))
-        {
-            break;
-        }
-        ret = pe_header.OptionalHeader.Subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI;
-    } while (0);
-    CloseHandle(hFile);
-    return ret;
-}
-
-/** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
- * 获取当前进程所在目录，宽字符版本
- */
-bool WINAPI
-wget_process_directory(LPWSTR lpstrName, DWORD len)
-{
-    int i = 0;
-    if (GetModuleFileNameW(NULL, lpstrName, len) > 0)
-    {
-        for (i = (int) wcslen(lpstrName); i > 0; i--)
-        {
-            if (lpstrName[i] == L'\\')
-            {
-                lpstrName[i] = L'\0';
-                break;
-            }
-        }
-    }
-    return (i > 0 && i < (int) len);
-}
-
-/** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
- * 获取当前进程所在目录，utf8版本
- */
-bool WINAPI
-get_process_directory(char *name, uint32_t len)
-{
-    WCHAR lpstrName[MAX_PATH+1] = {0};
-    if (!wget_process_directory(lpstrName, MAX_PATH))
-    {
-        return false;
-    }
-    return (WideCharToMultiByte(CP_UTF8, 0, lpstrName, -1, name, len, NULL, NULL) > 0);
-}
-
-
 /** * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
  * 对比文件产品信息，是否为mozilla家族产品
  */
@@ -762,7 +466,7 @@ is_ff_official(int *pver)
     WCHAR process_name[MAX_PATH + 1];
     WCHAR product_name[NAMES_LEN + 1] = { 0 };
     if (GetModuleFileNameW(NULL, process_name, MAX_PATH) > 0 &&
-        get_product_name(process_name, product_name, NAMES_LEN, pver, false))
+        get_product_name(process_name, product_name, NAMES_LEN, pver))
     {
         for (; moz_array[i]; ++i)
         {
@@ -892,140 +596,14 @@ is_specialdll(uintptr_t caller, LPCWSTR files)
     return res;
 }
 
-bool WINAPI
-is_flash_plugins(uintptr_t caller)
-{
-    bool res = false;
-    WCHAR dll_name[VALUE_LEN + 1];
-    WCHAR product_name[NAMES_LEN + 1] = { 0 };
-    if (get_module_name(caller, dll_name, VALUE_LEN) &&
-        get_product_name(dll_name, product_name, NAMES_LEN, NULL, true))
-    {
-        res = _wcsicmp(L"Shockwave Flash", product_name) == 0;
-    }
-    return res;
-}
-
 /**************************************************************************************
  *获取profiles.ini文件绝对路径,保存到in_dir数组
  */
 static bool
 get_mozilla_inifile(char *in_dir, int len, const char *appdt)
 {
-    int m = 0;
-    if (e_browser == MOZ_LIBREWOLF)
-    {
-        m = _snprintf(in_dir, (size_t) len, "%s%s", appdt, "\\librewolf\\profiles.ini");
-    }
-    else if (e_browser == MOZ_ZEN)
-    {
-        m = _snprintf(in_dir, (size_t) len, "%s%s", appdt, "\\zen\\profiles.ini");
-    }
-    else
-    {
-        m = _snprintf(in_dir, (size_t) len, "%s%s", appdt, "\\Mozilla\\Firefox\\profiles.ini");
-    }
+    int m = _snprintf(in_dir, (size_t) len, "%s%s", appdt, "\\Mozilla\\Firefox\\profiles.ini");
     return (m > 0 && m < len);
-}
-
-/**************************************************************************************
- * 如果是参数启动,通过命令行参数，获取配置文件所在目录
- */
-static bool
-get_arg_path(const ini_cache *ini, char **out_path, bool *relative)
-{
-    bool ret = false;
-    char name[NAMES_LEN+1] = {0};
-    if (cmd_has_setup(name, NAMES_LEN))
-    {
-        if (name[0])
-        {
-            char *var = NULL;
-            char u8_arg[MAX_PATH] = {0};
-            _snprintf(u8_arg, MAX_PATH - 1, "Name=%s", name);
-            if (inicache_search_string(u8_arg, &var, (ini_cache *)ini) && inicache_read_string(var, "Path", out_path, (ini_cache *)ini))
-            {
-                if (relative)
-                {
-                    *relative = inicache_read_int(var, "IsRelative", (ini_cache *)ini) > 0;
-                }
-                free(var);
-                ret = true;
-            #ifdef _LOGDEBUG
-                logmsg("specified profile [%s]\n", *out_path);
-            #endif
-            }
-        }
-    }
-    return ret;
-}
-
-/**************************************************************************************
- * 当ini区段内有Default=1时，下面的Path=为默认配置目录所在.
- * 当ini区段内有Locked=1时， 下面的Default=为默认配置目录所在.
- */
-static bool
-get_default_path(const ini_cache *ini, char **out_path, bool *relative)
-{
-    bool res = false;
-    if (ini && out_path)
-    {
-        char *m_section = NULL;
-        do
-        {
-            if (inicache_search_string("Default=1", &m_section, (ini_cache *)ini) &&
-                inicache_read_string(m_section, "Path", out_path,(ini_cache *) ini))
-            {
-                res = true;
-            #ifdef _LOGDEBUG
-                logmsg("Path[%s]\n", *out_path);
-            #endif
-                break;
-            }
-            ini_safe_free(m_section);
-            if (e_browser == MOZ_DEV)
-            {
-                if (inicache_search_string("Name=dev-edition-default", &m_section, (ini_cache *)ini) &&
-                    inicache_read_string(m_section, "Path", out_path, (ini_cache *)ini))
-                {
-                    res = true;
-                    break;
-                }
-            }
-            else
-            {
-                if (inicache_search_string("Name=default", &m_section, (ini_cache *)ini) &&
-                    inicache_read_string(m_section, "Path", out_path, (ini_cache *)ini))
-                {
-                    res = true;
-                    break;
-                }
-            }
-        } while(0);
-        if (m_section)
-        {
-            if (relative)
-            {
-                *relative = inicache_read_int(m_section, "IsRelative", (ini_cache *)ini) > 0;
-            }
-            free(m_section);
-        }
-    }
-    return res;
-}
-
-static bool
-get_extern_path(const ini_cache *ini, char **out_path, bool *relative)
-{
-    if (ini && out_path && inicache_read_string("Profile0", "Path", out_path, (ini_cache *)ini))
-    {
-        if (relative)
-        {
-            *relative = inicache_read_int("Profile0", "IsRelative", (ini_cache *)ini) > 0;
-        }
-        return true;
-    }
-    return false;
 }
 
 static int
@@ -1049,85 +627,17 @@ get_last_section(const ini_cache *ini)
     return m;
 }
 
-static void
-rel2abs(char *in_dir, int len)
-{
-    WCHAR u16[MAX_PATH] = {0};
-    WCHAR tmp[MAX_PATH] = {0};
-    if (util_make_u16(in_dir, u16, MAX_PATH - 1)[0])
-    {
-        _wfullpath(tmp, u16, MAX_PATH - 1);
-        util_make_u8(tmp, in_dir, len);
-    }
-}
-
-/**************************************************************************************
- * 获取firefox配置文件目录或者便携式配置目录路径
- */
-static bool
-get_profile_path(char *in_dir, int len, const char *appdt, const ini_cache *handle)
-{
-    char *path = NULL;
-    bool relative = false;
-    if (!handle || !get_mozilla_inifile(in_dir, len, appdt))
-    {
-        *in_dir = 0;
-        return false;
-    }
-    if (!(get_arg_path(handle, &path, &relative) ||
-        get_default_path(handle, &path, &relative) ||
-        get_extern_path(handle, &path, &relative)))
-    {
-    #ifdef _LOGDEBUG
-        logmsg("get_profile_path error\n");
-    #endif
-        *in_dir = 0;
-        return false;
-    }
-    if (relative && path_strip_suffix(in_dir))
-    {
-        wp_strncat(in_dir, "\\", len);
-        wp_strncat(in_dir, path, len);
-        rel2abs(in_dir, len);
-        if (in_dir[strlen(in_dir) - 1] == '\\')
-        {
-            in_dir[strlen(in_dir) - 1] = '\0';
-        }
-    }
-    if (path)
-    {
-        free(path);
-    }
-    return true;
-}
-
 static bool
 write_section_header(ini_cache *ini, const int num)
 {
     char data[VALUE_LEN + 1] = {0};
-    if (e_browser == MOZ_DEV)
-    {
-        _snprintf(data, VALUE_LEN, "[Profile%d]\r\nName=dev-edition-default\r\nIsRelative=1\r\nPath=../../../\r\n\r\n", num);
-    }
-    else if (e_browser == MOZ_LIBREWOLF || e_browser == MOZ_ZEN)
-    {
-        _snprintf(data, VALUE_LEN, "[Profile%d]\r\nName=default\r\nIsRelative=1\r\nPath=../../\r\nDefault=1\r\n\r\n", num);
-    }
-    else
-    {
-        _snprintf(data, VALUE_LEN, "[Profile%d]\r\nName=default\r\nIsRelative=1\r\nPath=../../../\r\nDefault=1\r\n\r\n", num);
-
-    }
+    _snprintf(data, VALUE_LEN, "[Profile%d]\r\nName=default\r\nIsRelative=1\r\nPath=../../../\r\nDefault=1\r\n\r\n", num);
     return inicache_new_section(data, ini);
 }
 
 static bool
 search_default_section(ini_cache *ini, char **pvalue)
 {
-    if (e_browser == MOZ_DEV)
-    {
-        return inicache_search_string("Name=dev-edition-default", pvalue, ini);
-    }
     return inicache_search_string("Default=1", pvalue, ini);
 }
 
@@ -1163,38 +673,6 @@ get_xre_path(LPCWSTR appdt)
         return true;
     }
     return false;
-}
-
-static void
-write_json_file(void)
-{
-    cJSON *json = NULL;
-    WCHAR url[MAX_BUFF+1] = {0};
-    char path[MAX_BUFF+1] = {0};
-    _snwprintf(url, MAX_BUFF, L"%s\\addonStartup.json.lz4", xre_profile_path);
-    if (wexist_file(url) && get_process_directory(path, MAX_BUFF))
-    {
-        if ((json = json_lookup(url, xre_profile_path, path)) != NULL)
-        {
-        #ifdef _LOGDEBUG
-            logmsg("we need rewrite addonStartup.json.lz4\n");
-        #endif
-            json_parser((void *)json, xre_profile_path, path);
-        }
-    }
-    if (json)
-    {
-        cJSON_Delete(json);
-    }
-}
-
-void WINAPI
-rewrite_json(LPCWSTR appdt)
-{
-    if ((xre_profile_path[0] || get_xre_path(appdt)) && (ini_read_int("General", "DisableExtensionPortable", ini_portable_path, true) != 1))
-    {
-        write_json_file();
-    }
 }
 
 bool WINAPI
@@ -1233,11 +711,9 @@ write_file(LPCWSTR appdata_path)
         char *out_path = NULL;
         if (search_default_section(&handle, &psection))
         {
-            const char *rpath = (e_browser == MOZ_LIBREWOLF || e_browser == MOZ_ZEN) ? "../../" : "../../../";
             if (inicache_read_string(psection, "Path", &out_path, &handle))
             {
-                
-                if (strcmp(out_path, rpath) != 0)
+                if (strcmp(out_path, "../../../") != 0)
                 {
                     if ((n = get_last_section(&handle)) >= 0)
                     {
@@ -1249,7 +725,7 @@ write_file(LPCWSTR appdata_path)
             }
             else
             {
-                ret = inicache_write_string(psection, "Path", rpath, &handle);
+                ret = inicache_write_string(psection, "Path", "../../../", &handle);
                 ret = inicache_write_string(psection, "IsRelative", "1", &handle);
             }
         }
@@ -1267,14 +743,9 @@ write_file(LPCWSTR appdata_path)
             free(out_path);
         }
     }
-    else if ((ret = write_ini_file(&handle)))
+    else
     {
-    #if defined(DLL_INJECT) || defined(ESR115)
-        if (e_browser_ver <= 131)
-        {
-            _wputenv(L"LIBPORTABLE_FIRST_RUN=1");
-        }
-    #endif
+        ret = write_ini_file(&handle);
     }
     if (handle)
     {
@@ -1366,31 +837,7 @@ get_localdt_path(WCHAR *path, int len)
     return (wp_wcsncat(path, L"\\LocalAppData\\Temp\\Fx", len) == 0);
 }
 
-DWORD WINAPI
-get_os_version(void)
-{
-    typedef void (WINAPI *RtlGetNtVersionNumbersPtr)(DWORD*, DWORD*, DWORD*);
-    RtlGetNtVersionNumbersPtr fnRtlGetNtVersionNumbers = NULL;
-    DWORD dwMajorVer, dwMinorVer, dwBuildNumber;
-    DWORD ver = 0;
-    HMODULE nt_dll = GetModuleHandleW(L"ntdll.dll");
-    if (nt_dll)
-    {
-        fnRtlGetNtVersionNumbers = (RtlGetNtVersionNumbersPtr)GetProcAddress(nt_dll, "RtlGetNtVersionNumbers");
-    }
-    if (fnRtlGetNtVersionNumbers)
-    {
-    #define VER_NUM 5
-        WCHAR pszOS[VER_NUM] = { 0 };
-        fnRtlGetNtVersionNumbers(&dwMajorVer, &dwMinorVer,&dwBuildNumber);
-        _snwprintf(pszOS, VER_NUM, L"%lu%d%lu", dwMajorVer, 0, dwMinorVer);
-        ver = wcstol(pszOS, NULL, 10);
-    #undef VER_NUM
-    }
-    return ver;
-}
-
-bool WINAPI
+static bool WINAPI
 get_process_name(LPWSTR name, DWORD wlen)
 {
     int   i = 0;
@@ -1438,47 +885,24 @@ check_arg(LPCWSTR warg, LPCWSTR sub1, LPCWSTR sub2)
 }
 
 bool WINAPI
-browser_child_process(LPCWSTR pline)
+no_gui_boot(void)
 {
-    bool ret = false;
-    if (e_browser > MOZ_UNKOWN && pline)
+    int    count = 0;
+    bool   ret = false;
+    LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &count);
+
+    if (args != NULL)
     {
-        int    count = 0;
-        LPWSTR *args = CommandLineToArgvW(pline, &count);
-        if (NULL != args)
+        for (int i = 1; i < count; ++i)
         {
-            for (int i = 1; i < count; ++i)
+            if (StrStrIW(args[i], L"preferences") || StrStrIW(args[i], L"silent") ||
+                StrStrIW(args[i], L"headless") || StrStrIW(args[i], L"screenshot"))
             {
-                if ((ret = check_arg(args[i], L"contentproc", L"parentBuildID")))
-                {
-                    break;
-                }
-                if ((ret = check_arg(args[i], L"backgroundtask", NULL)))
-                {
-                    break;
-                }
+                ret = true;
+                break;
             }
-            LocalFree(args);
         }
+        LocalFree(args);
     }
     return ret;
 }
-
-#if defined(DLL_INJECT)
-bool WINAPI
-browser_times_compare(LPCWSTR appdt, int sec)
-{
-    WCHAR *xpath = _wgetenv(L"XRE_PROFILE_PATH");
-    if (xpath || get_xre_path(appdt))
-    {
-        WCHAR lock[MAX_BUFF] = {0};
-        struct _stat buf = {0};
-        _snwprintf(lock, MAX_BUFF - 1, L"%s\\parent.lock", xpath ? xpath : xre_profile_path);
-        if (_wstat(lock, &buf) == 0)
-        {
-            return time(NULL) - buf.st_mtime > (time_t)sec;
-        }
-    }
-    return false;
-}
-#endif

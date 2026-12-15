@@ -1,8 +1,6 @@
 # Building: export MOZ_FETCHES_DIR=/builds/worker/fetches
 # Building: export INCLUDE=".:$MOZ_FETCHES_DIR/vs/VC/Tools/MSVC/14.50.35717/atlmfc/include:$MOZ_FETCHES_DIR/vs/VC/Tools/MSVC/14.50.35717/include"
 # Building: make BITS=32
-# Install : export CLANG_PATH=$MOZ_FETCHES_DIR/clang
-# Install : make install
 CC       = clang-cl
 BITS	 ?= 64
 LD       = lld-link -DLL
@@ -10,7 +8,6 @@ RC       = llvm-rc
 RCFLAGS  = -nologo -D "_UNICODE" -D "UNICODE" -FO
 CFLAGS   = -O2
 LIBPATH  =
-LIBPORTABLE_PATH = $(CLANG_PATH)
 
 ifeq ($(BITS),32)
 CFLAGS      += --target=i686-pc-windows-msvc
@@ -30,22 +27,13 @@ ifeq ($(APP_DEBUG), 1)
 CFLAGS += -D_LOGDEBUG
 endif
 
-ifeq ($(DLL_INJECT),1)
-CFLAGS  += -DDLL_INJECT
-endif
-
-ifeq ($(ESR115), 1)
-CFLAGS += -DESR115
-CFLAGS += -fms-compatibility-version=19.39
-else
 CFLAGS += -fms-compatibility-version=19.51
-endif
 
 ifneq ($(MOZ_FETCHES_DIR),)
 
 CFLAGS += -Xclang -ivfsoverlay -Xclang $(MOZ_FETCHES_DIR)/vs/overlay.yaml -MD
 CFLAGS += -flto=thin -guard:cf -Xclang -MP
-CFLAGS += -D_CRT_SECURE_NO_WARNINGS -DCJSON_HIDE_SYMBOLS  -DVC12_CRT -DWINVER=0x0600 -D_WIN32_IE=0x0800 -DINITGUID
+CFLAGS += -D_CRT_SECURE_NO_WARNINGS -DWINVER=0x0600 -D_WIN32_IE=0x0800 -DINITGUID
 CFLAGS += -I"$(MOZ_FETCHES_DIR)/vs/Windows Kits/10/Include/$(sdk_version)/shared" \
           -I"$(MOZ_FETCHES_DIR)/vs/Windows Kits/10/Include/$(sdk_version)/um" \
           -I"$(MOZ_FETCHES_DIR)/vs/Windows Kits/10/Include/$(sdk_version)/ucrt"
@@ -82,15 +70,12 @@ CFLAGS  += -clang:-fprofile-use="$(MOZ_FETCHES_DIR)/$(PROFDATA)"
 endif
 
 MD       = mkdir -p
-CP       = cp
 SRC      = src
 SUB_DIR  = $(SRC)/minhook
 SUBMK    = $(MAKE) -C $(SUB_DIR)
 DEP      = .dep
-OBJECTS  = $(DEP)/portable.o $(DEP)/general.o $(DEP)/ice_error.o  $(DEP)/safe_ex.o \
-           $(DEP)/inject.o $(DEP)/bosskey.o $(DEP)/new_process.o $(DEP)/set_env.o\
-           $(DEP)/cpu_avx.o $(DEP)/cpu_avx512.o $(DEP)/cpu_info.o $(DEP)/win_registry.o \
-           $(DEP)/on_tabs.o $(DEP)/lz4.o $(DEP)/cjson.o $(DEP)/json_paser.o $(DEP)/ini_parser.o $(DEP)/ice_quit.o
+OBJECTS  = $(DEP)/portable.o $(DEP)/general.o $(DEP)/bosskey.o $(DEP)/set_env.o \
+           $(DEP)/ini_parser.o $(DEP)/resource.o
 
 OUT1     = $(DISTDIR)/minhook.lib
 MIN_INC  = $(SRC)/minhook/include
@@ -112,69 +97,25 @@ else
 LDFLAGS += -machine:X64
 endif
 
-OBJECTS  += $(DEP)/resource.o
-OBJS     = $(OBJECTS)
-
 all                   : $(OUT1) $(OUT)
 $(OUT1)               : $(SUB_DIR)/Makefile
 	$(call SUBMK)
 $(OUT)                : $(OBJECTS) $(OUT1)
-	$(LD) -out:$@ $(OBJS) $(LDFLAGS)
-$(DEP)/portable.o     : $(SRC)/portable.c $(SRC)/portable.h $(SRC)/general.h
+	$(LD) -out:$@ $(OBJECTS) $(LDFLAGS)
+$(DEP)/portable.o     : $(SRC)/portable.c $(SRC)/general.h $(SRC)/bosskey.h $(SRC)/set_env.h
 	$(call EXEC)
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/ini_parser.o   : $(SRC)/ini_parser.c $(SRC)/ini_parser.h
 	$(CC) $(CFLAGS) -c $< -o $@
 $(DEP)/general.o      : $(SRC)/general.c $(SRC)/general.h
 	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/inject.o       : $(SRC)/inject.c $(SRC)/inject.h $(SRC)/winapis.h
+$(DEP)/bosskey.o      : $(SRC)/bosskey.c $(SRC)/bosskey.h $(SRC)/general.h
 	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/safe_ex.o      : $(SRC)/safe_ex.c $(SRC)/safe_ex.h $(SRC)/winapis.h
+$(DEP)/set_env.o      : $(SRC)/set_env.c $(SRC)/set_env.h $(SRC)/general.h
 	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/ice_error.o    : $(SRC)/ice_error.c $(SRC)/ice_error.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/bosskey.o      : $(SRC)/bosskey.c $(SRC)/bosskey.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/new_process.o  : $(SRC)/new_process.c $(SRC)/new_process.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/cpu_avx.o      : $(SRC)/cpu_avx.c $(SRC)/cpu_avx.h
-	$(CC) $(CFLAGS) -c $< -mavx -o $@
-$(DEP)/cpu_avx512.o   : $(SRC)/cpu_avx512.c $(SRC)/cpu_avx512.h
-	$(CC) $(CFLAGS) -c $< -mavx512f -o $@
-$(DEP)/cpu_info.o     : $(SRC)/cpu_info.c $(SRC)/cpu_info.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/win_registry.o : $(SRC)/win_registry.c $(SRC)/win_registry.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/set_env.o      : $(SRC)/set_env.c $(SRC)/set_env.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/on_tabs.o      : $(SRC)/on_tabs.c $(SRC)/on_tabs.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/json_paser.o   : $(SRC)/json_paser.c $(SRC)/json_paser.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/lz4.o          : $(SRC)/lz4.c $(SRC)/lz4.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/cjson.o        : $(SRC)/cjson.c $(SRC)/cjson.h
-	$(CC) $(CFLAGS) -c $< -o $@
-$(DEP)/ice_quit.o     : $(SRC)/ice_quit.c $(SRC)/ice_quit.h
+$(DEP)/ini_parser.o   : $(SRC)/ini_parser.c $(SRC)/ini_parser.h $(SRC)/general.h
 	$(CC) $(CFLAGS) -c $< -o $@
 $(DEP)/resource.o     : $(SRC)/resource.rc
 	$(RC) $< $(RCFLAGS) $@
 
-.PHONY             : install
-install            : all
-ifeq ($(LIBPORTABLE_PATH),)
-	$(error You must define the CLANG_PATH environment variable)
-endif
-	@if [ ! -d "$(LIBPORTABLE_PATH)" ]; then $(MD) $(LIBPORTABLE_PATH); fi
-	@if [ ! -d "$(LIBPORTABLE_PATH)/bin" ]; then $(MD) "$(LIBPORTABLE_PATH)/bin"; fi
-	@if [ ! -d "$(LIBPORTABLE_PATH)/lib" ]; then $(MD) "$(LIBPORTABLE_PATH)/lib"; fi
-	@if [ ! -d "$(LIBPORTABLE_PATH)/include" ]; then $(MD) "$(LIBPORTABLE_PATH)/include"; fi
-	-$(CP) "$(SRC)/portable.h" "$(LIBPORTABLE_PATH)/include"
-	-$(CP) "$(DISTDIR)/FoxNest_s.lib" "$(LIBPORTABLE_PATH)/lib"
-	-$(CP) "$(OUT)" "$(LIBPORTABLE_PATH)/bin"
-	-$(CP) "$(SRC)/FoxNest(example).ini" "$(LIBPORTABLE_PATH)/bin"
-
 .PHONY                : clean
 clean                 :
 	-rm -rf $(DISTDIR) $(DEP) *.pdb
-
