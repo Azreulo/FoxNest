@@ -42,7 +42,7 @@ The script only accepts official Firefox / Firefox ESR with `ProductName` = `Fir
 [General]
 Portable=1
 PortableDataPath=../Profiles
-Bosskey=0
+Bosskey=1
 
 [Env]
 TmpDataPath=
