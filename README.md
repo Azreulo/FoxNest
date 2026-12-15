@@ -17,7 +17,7 @@ Everything else from upstream (SafeEx / whitelist, ProxyExe, OnTabs, update/upch
 
 ## Usage
 
-1. Download the latest `FoxNest-binaries` artifact from GitHub Actions.
+1. Download the latest `FoxNest-YYYYMMDD` artifact from GitHub Actions (date is Beijing time).
 2. Extract the artifact. It contains:
    - `x64\FoxNest.dll` and `x86\FoxNest.dll`
    - `inject.cmd`
@@ -70,13 +70,10 @@ nmake -f Makefile.msvc
 
 Output: `Release64\FoxNest.dll` or `Release32\FoxNest.dll`.
 
-The GitHub Actions workflow builds both architectures on:
+The GitHub Actions workflow builds both architectures **manually** through
+`workflow_dispatch`. It does not build automatically on push or on a schedule.
 
-- every push to `master`,
-- manual `workflow_dispatch`,
-- a scheduled run every two weeks (weekly Monday trigger with a 14-day gate).
-
-The `FoxNest-binaries` artifact is retained for 60 days.
+Each build uploads an artifact named `FoxNest-YYYYMMDD`, retained for 60 days.
 
 ## Upstream
 

@@ -1,43 +1,25 @@
 name: Build FoxNest
 
 on:
-  push:
-    branches: [master]
-  schedule:
-    # Weekly trigger; the gate job below only lets every other Monday build,
-    # which gives a stable 14-day cadence without relying on day-of-month math.
-    - cron: '0 2 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  gate:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - name: Check two-week schedule
-        id: check
-        shell: bash
-        run: |
-          run=true
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            week=$(( $(date -u +%s) / 604800 ))
-            if [ $((week % 2)) -ne 0 ]; then
-              run=false
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
   build:
-    needs: gate
-    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set artifact name
+        id: meta
+        shell: pwsh
+        run: |
+          $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById('China Standard Time')
+          $date = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz).ToString('yyyyMMdd')
+          "name=FoxNest-$date" >> $env:GITHUB_OUTPUT
 
       - name: Setup MSVC x64
         uses: ilammy/msvc-dev-cmd@v1
@@ -83,6 +65,6 @@ jobs:
       - name: Upload binaries
         uses: actions/upload-artifact@v4
         with:
-          name: FoxNest-binaries
+          name: ${{ steps.meta.outputs.name }}
           path: dist/
           retention-days: 60
